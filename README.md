@@ -13,3 +13,11 @@ Production bindings are DB (ias-converse-prod) and AI. Schema in cloud/schema.sq
 Use node refresh-library.js after replacing site/knowledge.json with reviewed public site content. Only commit public snapshots. Keep previews off for production data. Roll back by reverting a commit and pushing main. Run migrations separately.
 
 WhatsApp Web and n8n are local services. They do not run on Pages. Browser preview and cloud portal are separate from the local CRM. Configure official business messaging and payment webhooks only with authorized provider access and acceptance testing.
+
+## Optional provider integration
+
+Set secrets on the production Pages project only, then redeploy. No provider credentials ship with this repository.
+
+- /api/hooks/meta verifies the challenge and signed Meta messages. Configure META_APP_SECRET, META_VERIFY_TOKEN, META_ACCESS_TOKEN, META_GRAPH_VERSION and a random stable META_THREAD_KEY. Map each authorized official phone number ID in Clients & billing. The handler processes new direct text using approved client FAQs, separate from the public website AI. Provide a staffed escalation route, opt-in handling, privacy notice and provider acceptance testing before enabling. No proactive campaigns.
+- /api/hooks/razorpay handles signed subscription events. Set RZ_KEY_ID, RZ_KEY_SECRET, RZ_WEBHOOK_SECRET and RZ_PLAN_STARTER, RZ_PLAN_GROWTH, RZ_PLAN_BUSINESS for the appropriate monthly INR plan IDs. Start with test mode. The monthly amounts are 2999, 5999 and 11999 INR, for 12 cycles. Live checkout requires an explicit ALLOW_LIVE_BILLING=yes. Manual setup fees are separate. Verify billing in the provider dashboard before relying on access changes.
+- Cloud endpoints are disabled without secrets. No real sends or billing transactions were executed at deployment. The implementation is a pilot, not a durable queue. Inspect failed, pending or unknown events before any manual retry. Reconcile incomplete subscription creation with the provider before retrying. Monitor usage and retention. Deploy customer-facing services only after a privacy, permissions, recovery and live-delivery review.

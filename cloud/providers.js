@@ -1,0 +1,98 @@
+﻿import {same,plans,mask,faq,hex} from './common.js'
+const encode=s=>new TextEncoder().encode(s)
+const planKey=k=>'RZ_PLAN_'+k.toUpperCase()
+export function ready(env){
+ const live=env.RZ_KEY_ID?.startsWith('rzp_live_')
+ return {meta:!!(env.META_VERIFY_TOKEN&&env.META_APP_SECRET&&env.META_ACCESS_TOKEN&&env.META_THREAD_KEY&&/^v\d+\.\d+$/.test(env.META_GRAPH_VERSION)),
+ billing:!!(env.RZ_WEBHOOK_SECRET&&env.RZ_KEY_SECRET&&(env.RZ_KEY_ID?.startsWith('rzp_test_')||live&&env.ALLOW_LIVE_BILLING==='yes')),mode:live?'live':'test',plans:Object.keys(plans).filter(p=>env[planKey(p)]),ai:!!env.AI}
+}
+async function sign(secret,body){
+ const key=await crypto.subtle.importKey('raw',encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign'])
+ return hex(await crypto.subtle.sign('HMAC',key,body))
+}
+const statement=(env,q,...args)=>env.DB.prepare(q).bind(...args)
+async function razor(env,route,data){
+ const r=await fetch('https://api.razorpay.com/v1/'+route,{method:data?'POST':'GET',headers:{authorization:'Basic '+btoa(env.RZ_KEY_ID+':'+env.RZ_KEY_SECRET),'Content-Type':'application/json'},body:data?JSON.stringify(data):undefined,signal:AbortSignal.timeout(7500)})
+ if(!r.ok)throw Error('Provider unavailable')
+ return r.json()
+}
+export async function checkout(env,id){
+ const c=await statement(env,"SELECT plan FROM accounts WHERE id=? AND id!='admin'",id).first()
+ if(!c||!ready(env).billing)return false
+ const plan=env[planKey(c.plan)]
+ if(!/^plan_\w+$/.test(plan))return false
+ const remote=await razor(env,'plans/'+plan)
+ if(remote.item?.amount!==plans[c.plan][0]*100||remote.item.currency!=='INR'||remote.period!=='monthly'||remote.interval!==1)return false
+ const lock=await statement(env,"INSERT OR IGNORE INTO subscriptions(client,plan,pay,updated) SELECT id,?, 'creating',? FROM accounts WHERE id=? AND plan=? RETURNING client",plan,Date.now(),id,c.plan).first()
+ if(!lock)return false
+ const sub=await razor(env,'subscriptions',{plan_id:plan,total_count:12,quantity:1,customer_notify:0,notes:{workspace:id}})
+ if(!/^sub_\w+$/.test(sub.id)||!/^https:\/\//.test(sub.short_url))return false
+ await statement(env,"UPDATE subscriptions SET subscription=?,pay='created',link=?,updated=? WHERE client=?",sub.id,sub.short_url,Date.now(),id).run()
+ return true
+}
+async function reconcile(env,id){
+ if(!ready(env).billing||!/^sub_\w+$/.test(id))return
+ const c=await statement(env,'SELECT * FROM subscriptions WHERE subscription=?',id).first()
+ if(!c)return
+ const remote=await razor(env,'subscriptions/'+id)
+ if(remote.id!==id||remote.plan_id!==c.plan)throw Error('Wrong plan')
+ const end=remote.paid_count>0&&remote.current_end?remote.current_end*1000:c.paidUntil
+ await statement(env,'UPDATE subscriptions SET pay=?,paidUntil=?,updated=? WHERE subscription=? AND updated=?',remote.status,end,Date.now(),id,c.updated).run()
+}
+async function incoming(env,phone,m){
+ if(!ready(env).meta||m.type!=='text'||!m.text?.body||!m.id||!/^\d{6,18}$/.test(m.from)||!/^\d+$/.test(phone))return
+ const now=Date.now(),age=now-Number(m.timestamp)*1000
+ if(!Number.isFinite(age)||age>23.9*3600000||age< -60000)return
+ const c=await statement(env,"SELECT id,plan,faq FROM accounts WHERE enabled=1 AND phone=? AND id!='admin'",String(phone)).first()
+ if(!c)return
+ const thread='wa_'+await sign(env.META_THREAD_KEY,encode(c.id+'|'+m.from))
+ const period=new Date(now+19800000).toISOString().slice(0,7)
+ const mid=c.id+':'+m.id
+ const reserved=await statement(env,`INSERT OR IGNORE INTO messages (id,account,thread,at,period,question,answer,state)
+ SELECT ?,a.id,?,?,?,?,'','pending' FROM accounts a LEFT JOIN subscriptions s ON s.client=a.id
+ WHERE a.id=? AND a.phone=? AND a.enabled=1 AND a.plan=? AND coalesce(s.paidUntil,a.renew)>?
+ AND coalesce(s.pay,'manual') NOT IN ('paused','halted','cancelled','expired')
+ AND NOT EXISTS(SELECT 1 FROM leads WHERE id=? AND json_extract(record,'$.paused')=1)
+ AND (SELECT count(*) FROM messages WHERE account=a.id AND period=? AND state IN ('sent','pending'))<? RETURNING id`,
+ mid,thread,now,period,mask(m.text.body),c.id,String(phone),c.plan,now,thread,period,plans[c.plan][1]).first()
+ if(!reserved)return
+ const reply=faq(c.faq,m.text.body).slice(0,1500)
+ let state='unknown'
+ try{
+  const r=await fetch('https://graph.facebook.com/'+env.META_GRAPH_VERSION+'/'+phone+'/messages',{method:'POST',headers:{Authorization:'Bearer '+env.META_ACCESS_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',type:'text',to:m.from,text:{body:'[AI assistant] '+reply}}),signal:AbortSignal.timeout(7500)})
+  if(!r.ok){state='failed';return}
+  const result=await r.json()
+  if(result.messages?.[0]?.id){
+   state='sent'
+   await statement(env,'INSERT OR IGNORE INTO receipts VALUES(?,?,?,?)',result.messages[0].id,mid,'accepted',Date.now()).run()
+  }
+ }finally{await statement(env,'UPDATE messages SET state=?,answer=?,ms=? WHERE id=?',state,mask(reply),Date.now()-now,mid).run()}
+}
+export async function webhook({request,env}){
+ const url=new URL(request.url),meta=url.pathname==='/api/hooks/meta'
+ const secret=meta?env.META_APP_SECRET:env.RZ_WEBHOOK_SECRET
+ const fail=status=>new Response(null,{status})
+ if(!secret)return fail(503)
+ if(meta&&request.method==='GET'){
+  if(url.searchParams.get('hub.mode')!=='subscribe'||!same(url.searchParams.get('hub.verify_token'),env.META_VERIFY_TOKEN))return fail(403)
+  return new Response(url.searchParams.get('hub.challenge'),{headers:{'content-type':'text/plain','cache-control':'no-store'}})
+ }
+ if(request.method!=='POST')return fail(405)
+ if(!request.body||Number(request.headers.get('content-length'))>524288)return fail(413)
+ const sig=meta?request.headers.get('x-hub-signature-256')?.match(/^sha256=([0-9a-f]{64})$/)?.[1]:request.headers.get('x-razorpay-signature')
+ if(!sig)return fail(403)
+ const bytes=await request.arrayBuffer()
+ if(bytes.byteLength>524288)return fail(413)
+ if(!same(sig,await sign(secret,bytes)))return fail(403)
+ const data=JSON.parse(new TextDecoder().decode(bytes))
+ if(meta){
+  for(const entry of data.entry||[])for(const change of entry.changes||[]){
+   const v=change.value
+   for(const m of v.messages||[])await incoming(env,v.metadata?.phone_number_id,m)
+   for(const s of v.statuses||[])if(['sent','delivered','read','failed'].includes(s.status)){
+    await statement(env,'UPDATE receipts SET delivery=?,updated=? WHERE provider_id=? AND updated<=?',s.status,Number(s.timestamp)*1000,s.id,Number(s.timestamp)*1000+999).run()
+   }
+  }
+ }else if(data.payload?.subscription?.entity?.id)await reconcile(env,data.payload.subscription.entity.id)
+ return new Response('OK')
+}

@@ -15,7 +15,7 @@ export function same(a,b){
 export const plans={Starter:[2999,500],Growth:[5999,1500],Business:[11999,3500]}
 export function detail(c){
  const {id,email,name,plan,phone,faq,enabled,renew,created,used}=c
- return {id,email,name,plan,phone,faq,enabled:!!enabled,renew,created,used:used||0,active:!!enabled&&renew>Date.now(),limit:plans[plan][1],monthly:plans[plan][0],pay:'manual'}
+ return {id,email,name,plan,phone,faq,enabled:!!enabled,renew,created,used:used||0,active:!!enabled&&(c.pay?c.paidUntil:renew)>Date.now()&&!['paused','halted','cancelled','expired'].includes(c.pay),limit:plans[plan][1],monthly:plans[plan][0],pay:c.pay||'manual',paidUntil:c.paidUntil,link:c.link}
 }
 export function mask(text){
  return text.replace(/[\w.+-]+@[\w.-]+\.[a-z]+/gi,'[email]').replace(/\b(?:otp|pin|password|passcode|cvv)\s*[:=]?\s*\S+/gi,'[secret]').replace(/\+?\d[\d ().-]{6,}\d/g,'[number]').slice(0,750)

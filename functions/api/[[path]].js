@@ -1,3 +1,4 @@
+import {ready,webhook,checkout} from '../../cloud/providers.js'
 import {hash,random,pass,same,plans,detail,faq} from '../../cloud/common.js'
 import {ask,allow} from '../../cloud/answer.js'
 const json=(v,status=200,headers={})=>Response.json(v,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...headers}})
@@ -9,6 +10,9 @@ export async function onRequest(ctx){
  const {request,env}=ctx,url=new URL(request.url),route=url.pathname.slice(5)
  if(route==='health')return json({db:!!env.DB,ai:!!env.AI})
  if(!env.DB)return bad('Service unavailable',503)
+ if(['hooks/meta','hooks/razorpay'].includes(route)){
+  try{return await webhook(ctx)}catch{return bad('Webhook unavailable',503)}
+ }
  if(request.method!=='POST'||request.headers.get('Origin')!==url.origin||request.headers.get('X-Local')!=='1')return bad('Forbidden',403)
  if(!request.body||Number(request.headers.get('Content-Length'))>50000)return bad('Invalid payload')
  try{
@@ -32,7 +36,7 @@ export async function onRequest(ctx){
    if(logged)await sql('DELETE FROM sessions WHERE token=?',sid).run()
    return json({},200,cookie(key,'',0))
   }
-  const withUsage="SELECT a.*, (SELECT count(*) FROM messages WHERE account=a.id AND period=? AND state IN ('sent','pending')) AS used FROM accounts a "
+  const withUsage="SELECT a.*,s.pay,s.paidUntil,s.link, (SELECT count(*) FROM messages WHERE account=a.id AND period=? AND state IN ('sent','pending')) AS used FROM accounts a LEFT JOIN subscriptions s ON s.client=a.id "
   const portal=async account=>{
    const c=await sql(withUsage+'WHERE a.id=? AND a.id!=?',month(),account,'admin').first()
    if(!c)return null
@@ -65,7 +69,7 @@ export async function onRequest(ctx){
    await db.batch([sql('UPDATE accounts SET hash=? WHERE id=?',await pass(d.password),id),sql('DELETE FROM sessions WHERE account=?',id)])
    return json({},200,cookie(key,'',0))
   }
-  if(route==='status')return json({ai:!!env.AI,meta:false})
+  if(route==='status')return json({ai:!!env.AI,meta:ready(env).meta})
   if(route==='desk'){
    const records=Object.fromEntries((await rows('SELECT id,record FROM leads ORDER BY updated DESC LIMIT ?',1000)).map(x=>[x.id,JSON.parse(x.record)]))
    const msgs=await rows('SELECT thread,at,question,answer,state,ms FROM messages ORDER BY at DESC LIMIT ?',1000)
@@ -92,12 +96,16 @@ export async function onRequest(ctx){
    return json({id:k,entry:v})
   }
   if(route==='clients/list'){
-   const clients=(await rows("SELECT a.*, (SELECT count(*) FROM messages WHERE account=a.id AND period=? AND state IN ('sent','pending')) AS used FROM accounts a WHERE a.id!='admin' ORDER BY created DESC LIMIT 300",month())).map(detail)
+   const clients=(await rows("SELECT a.*,s.pay,s.paidUntil,s.link, (SELECT count(*) FROM messages WHERE account=a.id AND period=? AND state IN ('sent','pending')) AS used FROM accounts a LEFT JOIN subscriptions s ON s.client=a.id WHERE a.id!='admin' ORDER BY created DESC LIMIT 300",month())).map(detail)
    return json({clients,ready:{meta:false,billing:false,mode:'manual',plans:[],ai:!!env.AI}})
+  }
+  if(route==='clients/checkout'){
+   return await checkout(env,d.id)?json({created:true}):bad('Check plan, provider keys and subscription status before retrying.')
   }
   if(route==='clients/save'){
    const old=d.id?await sql("SELECT * FROM accounts WHERE id=? AND id!='admin'",d.id).first():null
    if(d.id&&!old)return bad('Invalid account.')
+   if(old&&old.plan!==d.plan&&await sql('SELECT client FROM subscriptions WHERE client=?',old.id).first())return bad('A subscription already exists.')
    const k=old?.id||crypto.randomUUID(),email=String(d.email||'').trim().toLowerCase(),name=String(d.name||'').trim().slice(0,100),phone=String(d.phone||'').trim()||null
    const renew=Date.parse(d.until+'T23:59:59+05:30'),kb=String(d.faq||'').trim()
    if(!Object.hasOwn(plans,d.plan)||!name||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>200||!renew||phone&&!/^\d{5,30}$/.test(phone))return bad('Check company, plan, email and date.')
@@ -105,7 +113,7 @@ export async function onRequest(ctx){
    if((!old||d.password)&&!valid(d.password))return bad('Use a password of 12–200 characters.')
    if(await sql('SELECT id FROM accounts WHERE (email=? OR phone=?) AND id<>?',email,phone,k).first())return bad('Email or number ID already in use.')
    const digest=d.password?await pass(d.password):old.hash
-   const mutations=[sql('INSERT OR REPLACE INTO accounts(id,email,name,hash,plan,phone,faq,enabled,renew,created) VALUES(?,?,?,?,?,?,?,?,?,?)',k,email,name,digest,d.plan,phone,kb,d.enabled===true?1:0,renew,old?.created||Date.now())]
+   const mutations=[sql('INSERT INTO accounts(id,email,name,hash,plan,phone,faq,enabled,renew,created) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET email=excluded.email,name=excluded.name,hash=excluded.hash,plan=excluded.plan,phone=excluded.phone,faq=excluded.faq,enabled=excluded.enabled,renew=excluded.renew',k,email,name,digest,d.plan,phone,kb,d.enabled===true?1:0,renew,old?.created||Date.now())]
    if(old&&(d.password||email!==old.email))mutations.push(sql('DELETE FROM sessions WHERE account=?',k))
    await db.batch(mutations)
    return json({id:k})

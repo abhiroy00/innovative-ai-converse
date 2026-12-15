@@ -39,3 +39,37 @@ test('admin, cloud CRM and client access are isolated',async t=>{
  assert.equal((await (await call('ask',{url:'https://other.test/',part:0,message:'Address?'})).json()).reply,null)
  assert.equal(faq('booking appointment | Book\ncancel appointment | Cancel','appointment'),'Could you share more detail or ask for a team member?')
 })
+test('webhooks reject unsigned events, count one accepted message and reconcile subscription',async t=>{
+ const db=new DatabaseSync(':memory:')
+ t.after(()=>db.close())
+ db.exec(readFileSync('./cloud/schema.sql','utf8'))
+ const DB={prepare(q){const s=db.prepare(q);return {bind(...a){return {first:()=>s.get(...a),run:()=>s.run(...a),all:()=>({results:s.all(...a)})}}}}}
+ const env={DB,META_APP_SECRET:'mock1',META_VERIFY_TOKEN:'mock2',META_THREAD_KEY:'mock3',META_ACCESS_TOKEN:'mock4',META_GRAPH_VERSION:'v25.0',RZ_KEY_ID:'rzp_test_mock',RZ_KEY_SECRET:'mock',RZ_WEBHOOK_SECRET:'mock5',RZ_PLAN_STARTER:'plan_test'}
+ db.prepare("INSERT INTO accounts(id,email,name,hash,plan,phone,faq,enabled,renew,created) VALUES('tenant','test@example.invalid','Example','unused','Starter','1234567','hours | Open at ten',1,?,1)").run(Date.now()+86400000)
+ let sent=0
+ const provider=globalThis.fetch
+ t.after(()=>globalThis.fetch=provider)
+ globalThis.fetch=async (url,init)=>{
+  if(url.includes('graph.facebook.com')){
+   sent++;assert.match(init.body,/Open at ten/);return Response.json({messages:[{id:'m1'}]})
+  }
+  if(url.includes('/plans/'))return Response.json({item:{amount:299900,currency:'INR'},period:'monthly',interval:1})
+  return Response.json({id:'sub_test',plan_id:'plan_test',current_end:Math.floor(Date.now()/1000)+9000,paid_count:1,status:'active',short_url:'https://example.invalid/pay'})
+ }
+ const {createHmac}=await import('node:crypto')
+ const post=(name,body,secret)=>{
+  const data=JSON.stringify(body)
+  const mac=createHmac('sha256',secret).update(data).digest('hex')
+  return onRequest({env,request:new Request('https://example.test/api/hooks/'+name,{method:'POST',body:data,headers:{'x-hub-signature-256':'sha256='+mac,'x-razorpay-signature':mac}})})
+ }
+ const msg={id:'abc',from:'919999999999',timestamp:Math.floor(Date.now()/1000),type:'text',text:{body:'hours'}}
+ const event={entry:[{changes:[{value:{metadata:{phone_number_id:'1234567'},messages:[msg,msg]}}]}]}
+ assert.equal((await post('meta',event,'wrong')).status,403)
+ assert.equal((await post('meta',event,'mock1')).status,200)
+ assert.equal(sent,1);assert.equal(db.prepare('SELECT state FROM messages').get().state,'sent')
+ const {checkout}=await import('./cloud/providers.js')
+ assert.equal(await checkout(env,'tenant'),true)
+ assert.equal(await checkout(env,'tenant'),false)
+ assert.equal((await post('razorpay',{payload:{subscription:{entity:{id:'sub_test'}}}},'mock5')).status,200)
+ assert.equal(db.prepare('SELECT pay FROM subscriptions').get().pay,'active')
+})
