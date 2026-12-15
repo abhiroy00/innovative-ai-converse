@@ -1,0 +1,9 @@
+{
+  "name": "innovative-ai-converse",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test checks.test.js",
+    "build": "node build.js"
+  }
+}
