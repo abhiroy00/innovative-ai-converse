@@ -1,9 +1,10 @@
+import {configured,signupReady,bearer,compose} from './assistant.js'
 ﻿import {same,plans,mask,faq,hex} from './common.js'
 const encode=s=>new TextEncoder().encode(s)
 const planKey=k=>'RZ_PLAN_'+k.toUpperCase()
 export function ready(env){
  const live=env.RZ_KEY_ID?.startsWith('rzp_live_')
- return {meta:!!(env.META_VERIFY_TOKEN&&env.META_APP_SECRET&&env.META_ACCESS_TOKEN&&env.META_THREAD_KEY&&/^v\d+\.\d+$/.test(env.META_GRAPH_VERSION)),
+ return {meta:!!(configured(env)&&(env.META_ACCESS_TOKEN||signupReady(env))),
  billing:!!(env.RZ_WEBHOOK_SECRET&&env.RZ_KEY_SECRET&&(env.RZ_KEY_ID?.startsWith('rzp_test_')||live&&env.ALLOW_LIVE_BILLING==='yes')),mode:live?'live':'test',plans:Object.keys(plans).filter(p=>env[planKey(p)]),ai:!!env.AI}
 }
 async function sign(secret,body){
@@ -43,8 +44,10 @@ async function incoming(env,phone,m){
  if(!ready(env).meta||m.type!=='text'||!m.text?.body||!m.id||!/^\d{6,18}$/.test(m.from)||!/^\d+$/.test(phone))return
  const now=Date.now(),age=now-Number(m.timestamp)*1000
  if(!Number.isFinite(age)||age>23.9*3600000||age< -60000)return
- const c=await statement(env,"SELECT id,plan,faq FROM accounts WHERE enabled=1 AND phone=? AND id!='admin'",String(phone)).first()
+ const c=await statement(env,"SELECT a.id,a.name,a.plan,a.faq,b.persona,b.revision,x.secret FROM accounts a JOIN assistants b ON b.account=a.id AND b.running=1 LEFT JOIN connections x ON x.account=a.id WHERE a.enabled=1 AND a.phone=? AND a.id!='admin' AND (x.phone IS NULL OR x.phone=a.phone)",String(phone)).first()
  if(!c)return
+ const access=await bearer(env,c)
+ if(!access)return
  const thread='wa_'+await sign(env.META_THREAD_KEY,encode(c.id+'|'+m.from))
  const period=new Date(now+19800000).toISOString().slice(0,7)
  const mid=c.id+':'+m.id
@@ -56,10 +59,14 @@ async function incoming(env,phone,m){
  AND (SELECT count(*) FROM messages WHERE account=a.id AND period=? AND state IN ('sent','pending'))<? RETURNING id`,
  mid,thread,now,period,mask(m.text.body),c.id,String(phone),c.plan,now,thread,period,plans[c.plan][1]).first()
  if(!reserved)return
- const reply=faq(c.faq,m.text.body).slice(0,1500)
+ let reply=''
  let state='unknown'
  try{
-  const r=await fetch('https://graph.facebook.com/'+env.META_GRAPH_VERSION+'/'+phone+'/messages',{method:'POST',headers:{Authorization:'Bearer '+env.META_ACCESS_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',type:'text',to:m.from,text:{body:'[AI assistant] '+reply}}),signal:AbortSignal.timeout(7500)})
+  const history=(await statement(env,"SELECT question,answer FROM messages WHERE account=? AND thread=? AND state='sent' AND at>? ORDER BY at DESC LIMIT 3",c.id,thread,now-86400000).all()).results.reverse().flatMap(row=>[{role:'user',content:row.question.slice(0,250)},{role:'assistant',content:row.answer.slice(0,250)}])
+  reply=(await compose(env,c,c.persona,m.text.body,false,history)).answer.slice(0,1500)
+  const allowed=await statement(env,"SELECT a.id FROM accounts a JOIN assistants b ON b.account=a.id LEFT JOIN subscriptions s ON s.client=a.id WHERE a.id=? AND a.phone=? AND a.enabled=1 AND b.running=1 AND b.revision=? AND coalesce(s.paidUntil,a.renew)>? AND coalesce(s.pay,'manual') NOT IN ('paused','halted','cancelled','expired') AND NOT EXISTS(SELECT 1 FROM leads WHERE id=? AND json_extract(record,'$.paused')=1)",c.id,String(phone),c.revision,Date.now(),thread).first()
+  if(!allowed){state='paused';return}
+  const r=await fetch('https://graph.facebook.com/'+env.META_GRAPH_VERSION+'/'+phone+'/messages',{method:'POST',headers:{Authorization:'Bearer '+access,'Content-Type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',type:'text',to:m.from,text:{body:'[AI assistant] '+reply}}),signal:AbortSignal.timeout(7500)})
   if(!r.ok){state='failed';return}
   const result=await r.json()
   if(result.messages?.[0]?.id){

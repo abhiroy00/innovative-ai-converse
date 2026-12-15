@@ -1,10 +1,29 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="icon" href="/logo.svg"><title>Innovative AI · Client portal</title><link rel="stylesheet" href="/desk.css"><body>
+﻿<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="/logo.svg"><title>My WhatsApp assistant · Innovative AI</title>
+<link rel="stylesheet" href="/desk.css"><link rel="stylesheet" href="/portal.css"><body>
 <section id="gate"><form id="login" class="card"><div class="mark">IA</div><h1>Client portal</h1>
-<p>Sign in with your business account.</p>
+<p>Sign in to set up your WhatsApp assistant.</p>
 <label>Email<input required id="email" type="email" autocomplete="username"></label>
 <label>Password<input required id="password" type="password" autocomplete="current-password"></label>
-<button>Sign in</button><div id="authError" role="alert"></div></form></section>
-<main id="portal" hidden><header><div><small>INNOVATIVE AI SOLUTIONS / CLIENT PORTAL</small><h1 id="company"></h1></div><div class="actions"><button id="reload" class="light">Refresh</button><button id="exit">Sign out</button></div></header><div id="summary"></div>
-<section class="card portal-plan"><h2>Test approved replies</h2><p>Local FAQ preview only. No message is sent and no quota is consumed.</p><form id="try" class="filters"><input id="sample" placeholder="Type a sample customer question" maxlength="1000" required><button>Test reply</button></form><p id="answer" aria-live="polite"></p></section><div class="card"><h2>Recent WhatsApp replies</h2><p>Latest 50 text requests. Sent means accepted by the provider, not confirmed delivery.</p><div class="scroll"><table><thead><tr><th>Time</th><th>Request</th><th>Response</th><th>Status</th></tr></thead><tbody id="events"></tbody></table></div></div></main>
-<script src="/portal.js"></script></body></html>
+<button>Sign in</button><div id="authError" role="alert"></div><a href="/">Try the public demo ↗</a></form></section>
+<main id="portal" hidden>
+<header><div><small>INNOVATIVE AI &nbsp; / &nbsp; <span id="company"></span></small><h1>WhatsApp assistant</h1></div><div class="actions"><span id="state" class="tag warn">Off</span><button id="exit" class="light">Sign out</button></div></header>
+<section id="linkCard" class="card row"><div class="flex"><div class="step">1</div><div><h2>Link WhatsApp Business</h2><p id="connection"></p></div></div><div><a class="btn" id="link" href="/api/connect" hidden>Link WhatsApp ↗</a><a id="request" href="mailto:info@innovativeais.com?subject=WhatsApp%20Business%20setup" hidden>Request setup ↗</a><button class="light" id="unlink" hidden>Disconnect</button></div></section>
+<div class="pair setup">
+<section class="card"><div class="flex"><div class="step">2</div><h2>Write in your style</h2></div>
+<p>Describe how you speak, what you offer and what to do when you’re unsure. Add a sample reply if you like.</p>
+<div class="actions" id="presets"><button class="light" data-preset="0">Friendly Hinglish</button><button class="light" data-preset="1">Professional</button><button class="light" data-preset="2">हिन्दी</button></div>
+<label for="persona">Your prompt</label>
+<textarea id="persona" rows="8" maxlength="1400" placeholder="Jaise main baat karta hoon, waise hi short, friendly replies do. Customer ko aap bolo. Pehle unke sawaal ka jawab do, phir ek useful question poochho."></textarea>
+<div class="row"><small id="counter"></small><button id="save" class="light">Save prompt</button></div>
+<small>Only include facts you can share with customers. Never add passwords, personal chat history or payment details.</small></section>
+<section class="card test"><div class="flex"><div class="step">3</div><h2>Try a reply</h2></div>
+<p>Test your current prompt. No WhatsApp message is sent and no plan replies are used.</p>
+<div class="preview"><div id="question">Hi! Aap kya services dete ho?</div><div id="response"><small id="kind">AI assistant</small><div id="answer" aria-live="polite">Your sample reply will appear here.</div></div></div>
+<form id="try"><label for="sample">Sample customer message</label><div class="filters"><input id="sample" value="Hi! Aap kya services dete ho?" maxlength="750" required><button id="test">Test reply</button></div></form>
+<small>Cloudflare AI processes the prompt and sample message. If unavailable, approved FAQ text is used.</small></section>
+</div>
+<section class="card row activation"><div><h2 id="activationTitle">Auto-replies are off</h2><p id="reason"></p></div><button id="toggle" disabled>Turn on auto-replies</button></section>
+<div id="notice" role="status" aria-live="polite"></div>
+<details class="card"><summary>My plan &amp; recent replies</summary><div class="row" id="summary"></div><div class="scroll"><table><thead><tr><th>Time</th><th>Customer</th><th>Reply</th><th>Status</th></tr></thead><tbody id="events"></tbody></table></div><small>Latest 50 text requests. Sent means accepted by the provider.</small></details>
+</main><script src="/portal.js"></script></body></html>

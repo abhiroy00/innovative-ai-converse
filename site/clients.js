@@ -16,7 +16,7 @@ async function clientManager({api,esc,money,tag}){
  provider('Razorpay · '+ready.mode,ready.billing,'Plan IDs: '+(ready.plans.join(', ')||'none'))+
  provider('Website AI',ready.ai,'Customer portals preview approved FAQ answers')+
  '<small>These checks confirm local configuration only. Live connectivity and webhooks need verification.</small></section>'+
- '<section class="card dark"><h2>Onboarding checklist</h2><p>1. Create the account and add approved FAQ replies.</p><p>2. Map the client’s official Meta phone number ID. Keep access off until testing is complete.</p><p>3. Set a manual access date and confirm billing separately. Enable access when ready.</p><a href="/portal" target="_blank" rel="noopener">Preview client sign-in ↗</a></section></div>'+
+ '<section class="card dark"><h2>Onboarding checklist</h2><p>1. Create the account and add approved FAQ replies.</p><p>2. Ask the client to link WhatsApp Business in the portal, or assign a managed phone ID. Keep access off until testing is complete.</p><p>3. Set a manual access date and confirm billing separately. Enable access when ready.</p><a href="/portal" target="_blank" rel="noopener">Preview client sign-in ↗</a></section></div>'+
  '<dialog id="clientDialog"><form id="clientForm"><div class="row"><h2 id="clientHeading">New client</h2><button type="button" id="dismiss" class="light">Close</button></div>'+
  '<label>Company name<input name="name" maxlength="100" required></label><label>Client login email<input type="email" name="email" autocomplete="off" required></label>'+
  '<label id="clientPass">Client password<input name="password" type="password" minlength="12" maxlength="200" autocomplete="new-password"><small id="pwHelp">Use at least 12 characters. Share privately.</small></label>'+

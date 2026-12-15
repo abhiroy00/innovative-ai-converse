@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import {createHash} from 'node:crypto'
 fs.mkdirSync('dist',{recursive:true})
-for(const name of ['index.html','admin.html','admin.js','clients.js','portal.html','portal.js','logo.svg','dashboard.html','desk.js','desk.css','library.json','style.css','app.js','lookup.js','search.js','knowledge.json','_headers','_redirects']){
+for(const name of ['index.html','admin.html','admin.js','clients.js','portal.html','portal.js','portal.css','connect.js','logo.svg','dashboard.html','desk.js','desk.css','library.json','style.css','app.js','lookup.js','search.js','knowledge.json','_headers','_redirects']){
  fs.copyFileSync('site/'+name,'dist/'+name)
 }
 fs.writeFileSync('dist/404.html','<a href="/">Return to Innovative AI</a>')

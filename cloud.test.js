@@ -22,13 +22,32 @@ test('admin, cloud CRM and client access are isolated',async t=>{
  const cookie=auth.headers.get('set-cookie').split(';')[0]
  assert.equal((await call('lead',{stage:'New',name:'Example',value:50},cookie)).status,200)
  assert.equal(Object.keys((await (await call('desk',{},cookie)).json()).records).length,1)
- const fixture={email:'pilot@example.test',name:'Pilot',password:crypto.randomUUID(),plan:'Growth',until:'2099-01-01',faq:'hours | Open 9 to 5'}
+ const fixture={enabled:true,email:'pilot@example.test',name:'Pilot',password:crypto.randomUUID(),plan:'Growth',until:'2099-01-01',faq:'hours | Open 9 to 5'}
  assert.equal((await call('clients/save',fixture,cookie)).status,200)
  const guest=await call('portal/login',fixture)
  const key=guest.headers.get('set-cookie').split(';')[0]
  assert.equal((await call('clients/list',{},key)).status,401)
  assert.equal((await call('portal/me',{},cookie)).status,401)
  assert.equal((await (await call('portal/preview',{text:'hours'},key)).json()).answer,'Open 9 to 5')
+ const assistant=(action,persona)=>call('portal/assistant',{action,persona},key)
+ assert.equal((await assistant('save','Friendly')).status,200)
+ assert.equal((await assistant('start')).status,400)
+ assert.equal((await call('portal/link/start',{},key)).status,503)
+ Object.assign(env,{META_APP_SECRET:'mock',META_VERIFY_TOKEN:'mock',META_THREAD_KEY:'mock',META_GRAPH_VERSION:'v25.0',META_APP_ID:'123456',META_CONFIG_ID:'123456',META_TOKEN_KEY:crypto.randomUUID()})
+ const {nonce}=await (await call('portal/link/start',{},key)).json()
+ const payload={nonce,code:'mock',phone:'1234567',waba:'7654321'}
+ const orig=globalThis.fetch
+ try{
+  globalThis.fetch=async url=>Response.json(url.includes('/oauth/')?{access_token:'mock-token'}:url.includes('/phone_numbers')?{data:[{id:payload.phone,platform_type:'CLOUD_API',is_on_biz_app:true}]}:{success:true})
+  assert.equal((await call('portal/link/finish',payload,key)).status,200)
+  assert.equal((await call('portal/link/finish',payload,key)).status,400)
+  assert.ok(!db.prepare('SELECT secret FROM connections').get().secret.includes('mock-token'))
+  const result=(await (await assistant('start')).json()).client.assistant
+  assert.equal(result.persona,'Friendly')
+  assert.equal(result.running,true)
+  assert.equal((await (await assistant('pause')).json()).client.assistant.running,false)
+  assert.equal((await (await call('portal/link/remove',{},key)).json()).client.assistant.linked,false)
+ }finally{globalThis.fetch=orig}
  assert.equal((await call('password',{current:password,password:crypto.randomUUID()},cookie)).status,200)
  assert.equal((await call('desk',{},cookie)).status,401)
  const url='https://innovativeais.com/contact.php'
@@ -46,6 +65,7 @@ test('webhooks reject unsigned events, count one accepted message and reconcile 
  const DB={prepare(q){const s=db.prepare(q);return {bind(...a){return {first:()=>s.get(...a),run:()=>s.run(...a),all:()=>({results:s.all(...a)})}}}}}
  const env={DB,META_APP_SECRET:'mock1',META_VERIFY_TOKEN:'mock2',META_THREAD_KEY:'mock3',META_ACCESS_TOKEN:'mock4',META_GRAPH_VERSION:'v25.0',RZ_KEY_ID:'rzp_test_mock',RZ_KEY_SECRET:'mock',RZ_WEBHOOK_SECRET:'mock5',RZ_PLAN_STARTER:'plan_test'}
  db.prepare("INSERT INTO accounts(id,email,name,hash,plan,phone,faq,enabled,renew,created) VALUES('tenant','test@example.invalid','Example','unused','Starter','1234567','hours | Open at ten',1,?,1)").run(Date.now()+86400000)
+ db.prepare("INSERT INTO assistants(account,persona,running,updated) values('tenant','Friendly',1,1)").run()
  let sent=0
  const provider=globalThis.fetch
  t.after(()=>globalThis.fetch=provider)

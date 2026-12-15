@@ -1,3 +1,4 @@
+import {begin,connect,disconnect,profile,writeProfile,compose} from '../../cloud/assistant.js'
 import {ready,webhook,checkout} from '../../cloud/providers.js'
 import {hash,random,pass,same,plans,detail,faq} from '../../cloud/common.js'
 import {ask,allow} from '../../cloud/answer.js'
@@ -8,6 +9,9 @@ const month=()=>new Date(Date.now()+19800000).toISOString().slice(0,7)
 const cookie=(name,v,age)=>({'Set-Cookie':name+'='+v+'; HttpOnly; Secure; Path=/; SameSite=Strict; Max-Age='+age})
 export async function onRequest(ctx){
  const {request,env}=ctx,url=new URL(request.url),route=url.pathname.slice(5)
+ if(route==='connect'&&request.method==='GET')return new Response(
+  '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Link WhatsApp Business</title><link rel="stylesheet" href="/desk.css"><section id="gate"><div class="card"><h1>Link WhatsApp Business</h1><p id="status" role="status">Checking your account…</p><button id="connect" disabled>Continue with Meta</button><p><a href="/portal">Back to assistant</a></p></div></section><script src="/connect.js"></script>',
+  {headers:{'Content-Type':'text/html; charset=UTF-8','Cache-Control':'no-store','Referrer-Policy':'strict-origin','Content-Security-Policy':"default-src 'none'; base-uri 'none'; frame-ancestors 'none'; script-src 'self' https://connect.facebook.net; connect-src 'self' https://*.facebook.com https://*.facebook.net; frame-src https://*.facebook.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.facebook.com https://*.fbcdn.net"}})
  if(route==='health')return json({db:!!env.DB,ai:!!env.AI})
  if(!env.DB)return bad('Service unavailable',503)
  if(['hooks/meta','hooks/razorpay'].includes(route)){
@@ -41,6 +45,7 @@ export async function onRequest(ctx){
    const c=await sql(withUsage+'WHERE a.id=? AND a.id!=?',month(),account,'admin').first()
    if(!c)return null
    const visible=detail(c)
+   visible.assistant=await profile(env,visible)
    delete visible.faq;delete visible.phone
    return {client:visible,events:await rows('SELECT at,state,question,answer FROM messages WHERE account=? ORDER BY at DESC LIMIT 50',account)}
   }
@@ -56,9 +61,38 @@ export async function onRequest(ctx){
   if(!logged)return bad('Please sign in.',401)
   if(guest){
    if(route==='portal/me')return json(await portal(id))
+   const c=await sql(withUsage+'WHERE a.id=?',month(),id).first()
+   if(!c)return bad('Please sign in.',401)
+   const client=detail(c)
+   const a=await profile(env,client)
+   if(route==='portal/link/start'){
+    if(a.linked)return bad('Already connected.')
+    const config=await begin(env,id,sid)
+    return config?json(config):bad('WhatsApp Business connection needs administrator setup.',503)
+   }
+   if(route==='portal/link/finish'){
+    if(!await connect(env,id,sid,d))return bad('Could not verify the business number. Restart linking.')
+    return json(await portal(id))
+   }
+   if(route==='portal/link/remove'){
+    await disconnect(env,id)
+    return json(await portal(id))
+   }
+   const prompt=String(d.persona??a.persona).trim()
+   if(prompt.length>1400)return bad('Use at most 1,400 characters.')
    if(route==='portal/preview'){
-    const c=await sql('SELECT faq FROM accounts WHERE id=?',id).first()
-    return json({answer:faq(c.faq,String(d.text||'').slice(0,1000))})
+    const text=String(d.text||'').trim().slice(0,750)
+    if(!text)return bad('Enter a sample message.')
+    return json(await compose(env,c,prompt,text,true))
+   }
+   if(route==='portal/assistant'){
+    if(d.action==='pause')await writeProfile(env,id,a.persona,false)
+    else{
+     if(!['save','start'].includes(d.action)||!prompt)return bad('Describe your reply style first.')
+     if(d.action==='start'&&(!client.active||!a.linked||client.used>=client.limit))return bad('An active plan, linked number and available replies are required.')
+     await writeProfile(env,id,prompt,d.action==='start'||a.running)
+    }
+    return json(await portal(id))
    }
    return bad('Unknown action',404)
   }
@@ -97,7 +131,7 @@ export async function onRequest(ctx){
   }
   if(route==='clients/list'){
    const clients=(await rows("SELECT a.*,s.pay,s.paidUntil,s.link, (SELECT count(*) FROM messages WHERE account=a.id AND period=? AND state IN ('sent','pending')) AS used FROM accounts a LEFT JOIN subscriptions s ON s.client=a.id WHERE a.id!='admin' ORDER BY created DESC LIMIT 300",month())).map(detail)
-   return json({clients,ready:{meta:false,billing:false,mode:'manual',plans:[],ai:!!env.AI}})
+   return json({clients,ready:ready(env)})
   }
   if(route==='clients/checkout'){
    return await checkout(env,d.id)?json({created:true}):bad('Check plan, provider keys and subscription status before retrying.')
@@ -112,8 +146,10 @@ export async function onRequest(ctx){
    if(kb.length>20000||kb.split('\n').some(x=>x.trim()&&!/^[^|]+\|.+/.test(x)))return bad('Use keywords | reply on each line.')
    if((!old||d.password)&&!valid(d.password))return bad('Use a password of 12–200 characters.')
    if(await sql('SELECT id FROM accounts WHERE (email=? OR phone=?) AND id<>?',email,phone,k).first())return bad('Email or number ID already in use.')
+   if(old&&old.phone!==phone&&await sql('SELECT account FROM connections WHERE account=?',k).first())return bad('Disconnect this number in the client portal first.')
    const digest=d.password?await pass(d.password):old.hash
    const mutations=[sql('INSERT INTO accounts(id,email,name,hash,plan,phone,faq,enabled,renew,created) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET email=excluded.email,name=excluded.name,hash=excluded.hash,plan=excluded.plan,phone=excluded.phone,faq=excluded.faq,enabled=excluded.enabled,renew=excluded.renew',k,email,name,digest,d.plan,phone,kb,d.enabled===true?1:0,renew,old?.created||Date.now())]
+   if(old&&(!d.enabled||old.phone!==phone))mutations.push(sql('UPDATE assistants SET running=0,revision=revision+1 WHERE account=?',k))
    if(old&&(d.password||email!==old.email))mutations.push(sql('DELETE FROM sessions WHERE account=?',k))
    await db.batch(mutations)
    return json({id:k})
