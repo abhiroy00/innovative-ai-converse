@@ -47,7 +47,7 @@ function search(raw,previous=''){
  scores.sort((a,b)=>b.score-a.score)
  if(!scores.length||(!special&&scores[0].score<4))return []
  const top=scores[0].d.p
- return scores.filter(x=>x.d.p===top).slice(0,3).map(({d})=>({title:d.p.title,url:d.p.url,excerpt:d.chunk.slice(0,1150)}))
+ return scores.filter(x=>x.d.p===top).slice(0,3).map(({d})=>({part:d.n,title:d.p.title,url:d.p.url,excerpt:d.chunk.slice(0,1150)}))
 }
 
 return {search,stats}

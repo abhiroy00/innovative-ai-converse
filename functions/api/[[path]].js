@@ -1,0 +1,115 @@
+import {hash,random,pass,same,plans,detail,faq} from '../../cloud/common.js'
+import {ask,allow} from '../../cloud/answer.js'
+const json=(v,status=200,headers={})=>Response.json(v,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...headers}})
+const bad=(error,status=400)=>json({error},status)
+const valid=s=>typeof s==='string'&&s.length>=12&&s.length<=200
+const month=()=>new Date(Date.now()+19800000).toISOString().slice(0,7)
+const cookie=(name,v,age)=>({'Set-Cookie':name+'='+v+'; HttpOnly; Secure; Path=/; SameSite=Strict; Max-Age='+age})
+export async function onRequest(ctx){
+ const {request,env}=ctx,url=new URL(request.url),route=url.pathname.slice(5)
+ if(route==='health')return json({db:!!env.DB,ai:!!env.AI})
+ if(!env.DB)return bad('Service unavailable',503)
+ if(request.method!=='POST'||request.headers.get('Origin')!==url.origin||request.headers.get('X-Local')!=='1')return bad('Forbidden',403)
+ if(!request.body||Number(request.headers.get('Content-Length'))>50000)return bad('Invalid payload')
+ try{
+  const raw=await request.text()
+  if(raw.length>40000)return bad('Request too large',413)
+  const d=JSON.parse(raw),db=env.DB
+  const sql=(q,...args)=>db.prepare(q).bind(...args)
+  const rows=async(q,...args)=>(await sql(q,...args).all()).results
+  const ip=(await hash(request.headers.get('CF-Connecting-IP')||'local')).slice(0,24)
+  if(route==='ask'){
+   try{return json({reply:await ask(ctx,d,ip)})}catch{return json({reply:null})}
+  }
+  const guest=route.startsWith('portal/'),key=guest?'__Host-client':'__Host-owner'
+  const token=(request.headers.get('Cookie')||'').split('; ').find(x=>x.startsWith(key+'='))?.split('=')[1]
+  const sid=token?await hash(token):''
+  const auth=sid?await sql('SELECT account FROM sessions WHERE token=? AND expires>?',sid,Date.now()).first():null
+  const id=auth?.account
+  const logged=!!id&&(guest?id!=='admin':id==='admin')
+  if(route==='auth')return json({logged,setup:false})
+  if(route==='logout'||route==='portal/logout'){
+   if(logged)await sql('DELETE FROM sessions WHERE token=?',sid).run()
+   return json({},200,cookie(key,'',0))
+  }
+  const withUsage="SELECT a.*, (SELECT count(*) FROM messages WHERE account=a.id AND period=? AND state IN ('sent','pending')) AS used FROM accounts a "
+  const portal=async account=>{
+   const c=await sql(withUsage+'WHERE a.id=? AND a.id!=?',month(),account,'admin').first()
+   if(!c)return null
+   const visible=detail(c)
+   delete visible.faq;delete visible.phone
+   return {client:visible,events:await rows('SELECT at,state,question,answer FROM messages WHERE account=? ORDER BY at DESC LIMIT 50',account)}
+  }
+  if(route==='login'||route==='portal/login'){
+   if(!await allow(db,'login:'+ip,8,60000))return bad('Too many attempts. Wait one minute.',429)
+   const c=guest?await sql("SELECT id,hash FROM accounts WHERE email=? AND id!='admin'",String(d.email||'').trim().toLowerCase()).first():await sql('SELECT id,hash FROM accounts WHERE id=?','admin').first()
+   const test=await pass(String(d.password||'').slice(0,200),c?.hash.split(':')[0]||random())
+   if(!c||!same(c.hash,test)||!valid(d.password))return bad('Check your sign-in details.',401)
+   const t=random(),age=28800
+   await db.batch([sql('DELETE FROM sessions WHERE expires<?',Date.now()),sql('DELETE FROM counters WHERE expiry<?',Date.now()),sql('INSERT INTO sessions VALUES(?,?,?)',await hash(t),c.id,Date.now()+age*1000)])
+   return json(guest?await portal(c.id):{logged:true},200,cookie(key,t,age))
+  }
+  if(!logged)return bad('Please sign in.',401)
+  if(guest){
+   if(route==='portal/me')return json(await portal(id))
+   if(route==='portal/preview'){
+    const c=await sql('SELECT faq FROM accounts WHERE id=?',id).first()
+    return json({answer:faq(c.faq,String(d.text||'').slice(0,1000))})
+   }
+   return bad('Unknown action',404)
+  }
+  if(route==='password'){
+   if(!valid(d.password))return bad('Use 12–200 characters.')
+   const c=await sql('SELECT hash FROM accounts WHERE id=?',id).first()
+   if(!same(c.hash,await pass(String(d.current||'').slice(0,200),c.hash.split(':')[0])))return bad('Current password is incorrect.')
+   await db.batch([sql('UPDATE accounts SET hash=? WHERE id=?',await pass(d.password),id),sql('DELETE FROM sessions WHERE account=?',id)])
+   return json({},200,cookie(key,'',0))
+  }
+  if(route==='status')return json({ai:!!env.AI,meta:false})
+  if(route==='desk'){
+   const records=Object.fromEntries((await rows('SELECT id,record FROM leads ORDER BY updated DESC LIMIT ?',1000)).map(x=>[x.id,JSON.parse(x.record)]))
+   const msgs=await rows('SELECT thread,at,question,answer,state,ms FROM messages ORDER BY at DESC LIMIT ?',1000)
+   const inbox=new Map()
+   for(const m of msgs){
+    if(!inbox.has(m.thread))inbox.set(m.thread,{id:m.thread,last:m.at,history:[]})
+    const h=inbox.get(m.thread).history
+    if(h.length<20)h.unshift({role:'user',content:m.question},{role:'assistant',content:m.answer||'['+m.state+']'})
+   }
+   return json({records,inbox:[...inbox.values()],calls:msgs.map(m=>({at:new Date(m.at).toISOString(),ms:m.ms,ok:m.state==='sent'}))})
+  }
+  if(route==='lead'){
+   const k=d.id||'lead_'+crypto.randomUUID()
+   if(!/^(lead_[0-9a-f-]{36}|wa_[a-f0-9]{64})$/.test(k))return bad('Invalid lead')
+   const prev=await sql('SELECT record FROM leads WHERE id=?',k).first()
+   const v={...JSON.parse(prev?.record||'{}'),updated:new Date().toISOString()}
+   if(typeof d.paused==='boolean')v.paused=d.paused
+   if(d.stage){
+    if(!['New','Qualified','Proposal','Won','Lost'].includes(d.stage)||!String(d.name||'').trim()||!Number.isFinite(+d.value)||+d.value<0||+d.value>1e10)return bad('Check lead details')
+    for(const [a,len] of Object.entries({name:100,phone:32,notes:1500,next:10,stage:20}))v[a]=String(d[a]||'').trim().slice(0,len)
+    v.value=Number(d.value)
+   }
+   await sql('INSERT OR REPLACE INTO leads VALUES(?,?,?)',k,JSON.stringify(v),Date.now()).run()
+   return json({id:k,entry:v})
+  }
+  if(route==='clients/list'){
+   const clients=(await rows("SELECT a.*, (SELECT count(*) FROM messages WHERE account=a.id AND period=? AND state IN ('sent','pending')) AS used FROM accounts a WHERE a.id!='admin' ORDER BY created DESC LIMIT 300",month())).map(detail)
+   return json({clients,ready:{meta:false,billing:false,mode:'manual',plans:[],ai:!!env.AI}})
+  }
+  if(route==='clients/save'){
+   const old=d.id?await sql("SELECT * FROM accounts WHERE id=? AND id!='admin'",d.id).first():null
+   if(d.id&&!old)return bad('Invalid account.')
+   const k=old?.id||crypto.randomUUID(),email=String(d.email||'').trim().toLowerCase(),name=String(d.name||'').trim().slice(0,100),phone=String(d.phone||'').trim()||null
+   const renew=Date.parse(d.until+'T23:59:59+05:30'),kb=String(d.faq||'').trim()
+   if(!Object.hasOwn(plans,d.plan)||!name||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>200||!renew||phone&&!/^\d{5,30}$/.test(phone))return bad('Check company, plan, email and date.')
+   if(kb.length>20000||kb.split('\n').some(x=>x.trim()&&!/^[^|]+\|.+/.test(x)))return bad('Use keywords | reply on each line.')
+   if((!old||d.password)&&!valid(d.password))return bad('Use a password of 12–200 characters.')
+   if(await sql('SELECT id FROM accounts WHERE (email=? OR phone=?) AND id<>?',email,phone,k).first())return bad('Email or number ID already in use.')
+   const digest=d.password?await pass(d.password):old.hash
+   const mutations=[sql('INSERT OR REPLACE INTO accounts(id,email,name,hash,plan,phone,faq,enabled,renew,created) VALUES(?,?,?,?,?,?,?,?,?,?)',k,email,name,digest,d.plan,phone,kb,d.enabled===true?1:0,renew,old?.created||Date.now())]
+   if(old&&(d.password||email!==old.email))mutations.push(sql('DELETE FROM sessions WHERE account=?',k))
+   await db.batch(mutations)
+   return json({id:k})
+  }
+  return bad('Unknown action',404)
+ }catch{return bad('Could not complete the request.',503)}
+}

@@ -16,5 +16,3 @@ label{display:block;font-size:13px;font-weight:600;margin:15px 0}input,textarea,
 @media print{body{background:white}#app{display:block}aside,header,footer,#panel>*:not(#quote),#quote button{display:none!important}main{padding:0}#quote{border:none}}
 .catalog{max-height:550px;overflow:auto}.catalog a{color:#156d5c;overflow-wrap:anywhere}.bar svg{max-width:48px}.bar{min-width:0}
 .integration{margin-top:20px}.toggle{display:flex;gap:10px;align-items:center}.toggle input{width:auto;margin:0}progress{display:block;max-width:90px;height:7px;accent-color:#158366}#clientDialog{max-height:94dvh;width:min(570px,96vw)}#clientError{color:#a3362e;margin-bottom:12px}.portal-plan{margin-bottom:18px}#portal td{max-width:380px}nav{overflow:auto}#accounts{margin-top:14px}#accounts td{min-width:112px}
-
-.notice{background:#fff1d9;border-radius:12px;padding:12px 18px;color:#744323;margin-bottom:20px}.notice a{display:inline-block;margin-left:8px}@media print{.notice{display:none}}

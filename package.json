@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test checks.test.js",
+    "test": "node --test checks.test.js cloud.test.js",
     "build": "node build.js"
   }
 }

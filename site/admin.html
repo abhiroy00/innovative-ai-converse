@@ -1,0 +1,20 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/logo.svg"><title>Innovative AI · Business dashboard</title><link href="/desk.css" rel="stylesheet">
+<body>
+<section id="gate"><form id="login" class="card"><div class="mark">IA</div><h1 id="welcome">Business dashboard</h1><p id="reason">Checking your workspace…</p>
+<input type="text" name="username" autocomplete="username" value="admin" hidden><label>Cloud admin password<input id="secret" type="password" required minlength="12" maxlength="200" autocomplete="current-password"></label>
+<label id="confirm" hidden>Confirm password<input id="repeat" type="password" autocomplete="new-password"></label>
+<button id="enter" disabled>Sign in</button><div id="authError" role="alert"></div><a href="/demo">Open client demo ↗</a></form></section>
+<div id="app" hidden>
+<aside><div class="brand"><div class="mark">IA</div><div>Innovative AI<small>Cloud workspace</small></div></div>
+<nav id="nav"></nav><div class="bottom"><a href="/demo" target="_blank" rel="noopener">Launch demo ↗</a><button id="logout">Sign out</button></div></aside>
+<main><header><div><small id="date"></small><h1 id="title"></h1></div><div class="actions"><span id="live" class="tag">Checking</span><button id="refresh" class="light">Refresh</button><button id="new">+ Add lead</button></div></header>
+<div id="alert" role="alert"></div><div id="panel"></div>
+<footer><span id="sync"></span><a href="#settings">Account settings</a></footer></main></div>
+<dialog id="edit"><form id="lead"><div class="row"><h2 id="editTitle">Add lead</h2><button type="button" class="light" id="cancel">Close</button></div>
+<label>Contact or company<input name="name" maxlength="100" required></label>
+<label>Phone or reference<input name="phone" maxlength="32"></label>
+<div class="pair"><label>Stage<select name="stage"><option>New</option><option>Qualified</option><option>Proposal</option><option>Won</option><option>Lost</option></select></label><label>Deal value (₹)<input name="value" type="number" min="0" max="10000000000" step="0.01" value="0"></label></div>
+<label>Follow-up date<input name="next" type="date"></label><label>Notes<textarea name="notes" maxlength="1500" rows="4"></textarea></label>
+<p id="leadError"></p><button>Save lead</button></form></dialog>
+<script src="/clients.js"></script><script src="/admin.js"></script></body></html>

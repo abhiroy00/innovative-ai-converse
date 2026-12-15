@@ -1,0 +1,10 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="/logo.svg"><title>Innovative AI · Client portal</title><link rel="stylesheet" href="/desk.css"><body>
+<section id="gate"><form id="login" class="card"><div class="mark">IA</div><h1>Client portal</h1>
+<p>Sign in with your business account.</p>
+<label>Email<input required id="email" type="email" autocomplete="username"></label>
+<label>Password<input required id="password" type="password" autocomplete="current-password"></label>
+<button>Sign in</button><div id="authError" role="alert"></div></form></section>
+<main id="portal" hidden><header><div><small>INNOVATIVE AI SOLUTIONS / CLIENT PORTAL</small><h1 id="company"></h1></div><div class="actions"><button id="reload" class="light">Refresh</button><button id="exit">Sign out</button></div></header><div id="summary"></div>
+<section class="card portal-plan"><h2>Test approved replies</h2><p>Local FAQ preview only. No message is sent and no quota is consumed.</p><form id="try" class="filters"><input id="sample" placeholder="Type a sample customer question" maxlength="1000" required><button>Test reply</button></form><p id="answer" aria-live="polite"></p></section><div class="card"><h2>Recent WhatsApp replies</h2><p>Latest 50 text requests. Sent means accepted by the provider, not confirmed delivery.</p><div class="scroll"><table><thead><tr><th>Time</th><th>Request</th><th>Response</th><th>Status</th></tr></thead><tbody id="events"></tbody></table></div></div></main>
+<script src="/portal.js"></script></body></html>

@@ -60,6 +60,16 @@ $('send').onsubmit=async e=>{
   if(session===id)previous=message
   if(id!==session)return
   const src=data.sources?.[0]
+  if(src&&message.length<=750){
+    reply.textContent='Reading the matching page…'
+    try{
+     const r=await fetch('/api/ask',{method:'POST',headers:{'X-Local':'1','Content-Type':'application/json'},body:JSON.stringify({message,url:src.url,part:src.part}),signal:AbortSignal.timeout(16000)})
+     const ai=r.ok?await r.json():null
+     if(session!==id)return
+     if(ai?.reply){data.reply=ai.reply;$('health').textContent='Workers AI · Source grounded'}
+     else $('health').textContent='Website search · AI fallback'
+    }catch{if(session!==id)return;$('health').textContent='Website search · AI fallback'}
+  }
   reply.textContent=data.fallback?(src?'From the website (AI unavailable)\n'+src.excerpt:'The AI is unavailable right now. Please retry shortly.'):data.reply
   $('source').textContent='No website passage matched this message.'
   if(src){
