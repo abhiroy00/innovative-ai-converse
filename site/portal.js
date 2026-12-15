@@ -23,20 +23,17 @@ function controls(){
  el('state').className='tag'+(a.running?'':' warn')
  el('toggle').textContent=a.requested?'Pause auto-replies':'Save & turn on'
  el('toggle').className=a.requested?'pause':''
- const why=!a.linked?'Link a WhatsApp Business number to activate replies.':!c.active?'Your plan is inactive. Contact the administrator.':c.used>=c.limit?'Monthly reply limit reached.':!el('persona').value.trim()?'Write a prompt to activate replies.':'Replies to new direct text messages only. Customers see an AI assistant label.'
+ const why=!a.linked?'Link WhatsApp to activate replies.':!c.active?'Your plan is inactive. Contact the administrator.':c.used>=c.limit?'Monthly reply limit reached.':!el('persona').value.trim()?'Write a prompt to activate replies.':'Replies to new direct text messages only. Customers see an AI assistant label.'
  el('reason').textContent=why
  el('activationTitle').textContent=a.running?'Auto-replies are on':'Auto-replies are off'
  el('toggle').disabled=busy||(!a.requested&&(!a.linked||!c.active||c.used>=c.limit||!el('persona').value.trim()))
 }
 function show({client:c,events}){
- current=c
+ seq++;current=c
  const a=c.assistant
  el('company').textContent=c.name;el('gate').hidden=true;el('portal').hidden=false
  el('persona').value=a.persona
- el('connection').textContent=a.linked?'Connected · '+a.number:a.canLink?'Use your eligible WhatsApp Business app number.':'Your provider needs to enable Meta linking. You can save and test your style now.'
- el('link').hidden=a.linked||!a.canLink
- el('request').hidden=a.linked||a.canLink
- el('unlink').hidden=!a.linked||a.managed
+ renderQR(a.qr)
  el('summary').textContent=c.plan+' · ₹'+c.monthly.toLocaleString('en-IN')+'/month · '+c.used+' / '+c.limit+' replies · '+(c.active?'Active':'Inactive')
  if(c.link&&c.pay==='created'){
   const a=document.createElement('a');a.href=c.link;a.textContent='Review Razorpay subscription ↗';a.target='_blank';a.rel='noopener noreferrer';el('summary').append(a)
@@ -75,7 +72,44 @@ async function save(action){
 }
 el('toggle').onclick=()=>save(current.assistant.requested?'pause':'start')
 el('save').onclick=()=>save('save')
-el('link').onclick=e=>{if(dirty&&!confirm('Leave without saving your prompt?'))e.preventDefault()}
+let qrTimer,seq=0
+function renderQR(q){
+ clearTimeout(qrTimer)
+ const a=current.assistant
+ const exists=q.state!=='idle'
+ const other=a.linked&&!a.qr?.linked&&!exists
+ a.qr=q
+ a.linked=other||!!q.linked
+ a.running=!!(a.linked&&a.requested&&current.active&&current.used<current.limit)
+ const pairing=exists&&['starting','scan'].includes(q.state)
+ el('unlink').hidden=!other||a.managed
+ el('scan').hidden=other||exists||!current.active||!q.online
+ el('cancelQR').hidden=!exists
+ el('cancelQR').textContent=pairing?'Cancel linking':'Disconnect'
+ el('pairing').hidden=!pairing
+ el('connection').textContent=other?'Connected · '+a.number:!current.active?'Ask your provider to activate your plan. You can test your prompt now.':!q.online?'WhatsApp host offline. Retrying automatically.':q.linked?'Connected · WhatsApp Web':pairing?'Waiting for scan…':exists?'Reconnecting…':'Use your personal or business WhatsApp number.'
+ el('progress').textContent=q.image?'Scan now. The code refreshes automatically.':'Preparing a private QR for this browser. If you started elsewhere, cancel and try again.'
+ el('code').hidden=!q.image
+ if(q.image)el('code').src=q.image
+ else el('code').removeAttribute('src')
+ controls()
+ if(!other)qrTimer=setTimeout(()=>qrAction('status'),pairing?2400:16000)
+}
+async function qrAction(action){
+ clearTimeout(qrTimer)
+ const request=++seq
+ el('scan').disabled=true
+ try{
+  const q=await call('qr',{action})
+  if(request!==seq)return
+  if(action==='remove'||action==='start'||q.state==='idle'&&current.assistant.qr.state!=='idle')current.assistant.requested=false
+  renderQR(q)
+  if(action!=='status')note(action==='remove'?'Replies stopped. Check Linked devices on your phone to confirm removal.':'')
+ }catch(e){note(e.message,true);qrTimer=setTimeout(()=>qrAction('status'),6000)}
+ finally{el('scan').disabled=false}
+}
+el('scan').onclick=()=>qrAction('start')
+el('cancelQR').onclick=()=>{if(confirm('Stop replies and remove this WhatsApp session?'))qrAction('remove')}
 el('unlink').onclick=async()=>{
  if(!confirm('Stop replies and remove this workspace’s access token? Revoke the integration in Meta separately.'))return
  try{show(await call('link/remove'));note('Disconnected.')}catch(e){note(e.message,true)}

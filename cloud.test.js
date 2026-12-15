@@ -48,6 +48,35 @@ test('admin, cloud CRM and client access are isolated',async t=>{
   assert.equal((await (await assistant('pause')).json()).client.assistant.running,false)
   assert.equal((await (await call('portal/link/remove',{},key)).json()).client.assistant.linked,false)
  }finally{globalThis.fetch=orig}
+ const runner=(action,data={},token='a'.repeat(64))=>onRequest({env,request:new Request(origin+'/api/runner',{method:'POST',headers:{Authorization:'Bearer '+token},body:JSON.stringify({action,...data})})})
+ db.prepare('INSERT INTO qr_host VALUES(1,?,0)').run(await hash('a'.repeat(64)))
+ assert.equal((await runner('poll',{},'b'.repeat(64))).status,403)
+ await runner('poll')
+ const qr=async(action,k=key)=>(await call('portal/qr',{action},k)).json()
+ assert.equal((await qr('start')).state,'starting')
+ const {slot}=(await (await runner('poll')).json()).slots[0]
+ const image='data:image/png;base64,AAAA'
+ await runner('state',{slot,state:'scan',image})
+ assert.equal((await qr('status')).image,image)
+ const another={...fixture,email:'another@example.test'}
+ await call('clients/save',another,cookie)
+ const second=(await call('portal/login',another)).headers.get('set-cookie').split(';')[0]
+ assert.equal((await qr('status',second)).state,'idle')
+ const otherLogin=(await call('portal/login',fixture)).headers.get('set-cookie').split(';')[0]
+ assert.ok(!(await qr('status',otherLogin)).image)
+ await runner('state',{slot,state:'connected',device:'b'.repeat(64)})
+ assert.equal((await qr('status')).linked,true)
+ assert.equal((await assistant('start')).status,200)
+ const msg={slot,mid:'c'.repeat(64),thread:'d'.repeat(64),text:'hours'}
+ assert.equal((await (await runner('reply',msg)).json()).reply,'[AI assistant] Open 9 to 5')
+ assert.ok(!(await (await runner('reply',msg)).json()).reply)
+ await runner('receipt',{...msg,sent:true})
+ assert.equal((await (await call('portal/me',{},second)).json()).events.length,0)
+ assert.equal((await (await call('portal/me',{},key)).json()).client.used,1)
+ await assistant('pause')
+ assert.ok(!(await (await runner('reply',{...msg,mid:'e'.repeat(64)})).json()).reply)
+ await qr('remove')
+ assert.equal((await (await runner('poll')).json()).slots.length,0)
  assert.equal((await call('password',{current:password,password:crypto.randomUUID()},cookie)).status,200)
  assert.equal((await call('desk',{},cookie)).status,401)
  const url='https://innovativeais.com/contact.php'

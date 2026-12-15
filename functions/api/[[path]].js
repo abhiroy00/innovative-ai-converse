@@ -1,3 +1,4 @@
+import {relay,link as qrLink,status as qrStatus} from '../../cloud/qr.js'
 import {begin,connect,disconnect,profile,writeProfile,compose} from '../../cloud/assistant.js'
 import {ready,webhook,checkout} from '../../cloud/providers.js'
 import {hash,random,pass,same,plans,detail,faq} from '../../cloud/common.js'
@@ -16,6 +17,16 @@ export async function onRequest(ctx){
  if(!env.DB)return bad('Service unavailable',503)
  if(['hooks/meta','hooks/razorpay'].includes(route)){
   try{return await webhook(ctx)}catch{return bad('Webhook unavailable',503)}
+ }
+ if(route==='runner'&&request.method==='POST'){
+  try{
+   const token=request.headers.get('Authorization')?.match(/^Bearer ([a-f0-9]{64})$/)?.[1]
+   if(!token||Number(request.headers.get('Content-Length'))>60000)return bad('Forbidden',403)
+   const body=await request.text()
+   if(body.length>60000)return bad('Too large',413)
+   const result=await relay(env,token,JSON.parse(body))
+   return result?json(result):bad('Forbidden',403)
+  }catch{return bad('Runner unavailable',503)}
  }
  if(request.method!=='POST'||request.headers.get('Origin')!==url.origin||request.headers.get('X-Local')!=='1')return bad('Forbidden',403)
  if(!request.body||Number(request.headers.get('Content-Length'))>50000)return bad('Invalid payload')
@@ -45,7 +56,7 @@ export async function onRequest(ctx){
    const c=await sql(withUsage+'WHERE a.id=? AND a.id!=?',month(),account,'admin').first()
    if(!c)return null
    const visible=detail(c)
-   visible.assistant=await profile(env,visible)
+   visible.assistant=await profile(env,visible,sid)
    delete visible.faq;delete visible.phone
    return {client:visible,events:await rows('SELECT at,state,question,answer FROM messages WHERE account=? ORDER BY at DESC LIMIT 50',account)}
   }
@@ -64,14 +75,20 @@ export async function onRequest(ctx){
    const c=await sql(withUsage+'WHERE a.id=?',month(),id).first()
    if(!c)return bad('Please sign in.',401)
    const client=detail(c)
-   const a=await profile(env,client)
+   const a=await profile(env,client,sid)
+   if(route==='portal/qr'){
+    if(!['start','status','remove'].includes(d.action))return bad('Invalid request')
+    if(d.action==='start'&&!await allow(db,'link:'+id,6,60000))return bad('Wait one minute and retry.',429)
+    const result=await qrLink(env,client,sid,d.action)
+    return result?json(result):bad('Check plan access and WhatsApp host status.')
+   }
    if(route==='portal/link/start'){
-    if(a.linked)return bad('Already connected.')
+    if(a.linked||a.qr.state!=='idle')return bad('Already connected.')
     const config=await begin(env,id,sid)
     return config?json(config):bad('WhatsApp Business connection needs administrator setup.',503)
    }
    if(route==='portal/link/finish'){
-    if(!await connect(env,id,sid,d))return bad('Could not verify the business number. Restart linking.')
+    if(a.qr.state!=='idle'||!await connect(env,id,sid,d))return bad('Could not verify the business number. Restart linking.')
     return json(await portal(id))
    }
    if(route==='portal/link/remove'){
@@ -131,7 +148,13 @@ export async function onRequest(ctx){
   }
   if(route==='clients/list'){
    const clients=(await rows("SELECT a.*,s.pay,s.paidUntil,s.link, (SELECT count(*) FROM messages WHERE account=a.id AND period=? AND state IN ('sent','pending')) AS used FROM accounts a LEFT JOIN subscriptions s ON s.client=a.id WHERE a.id!='admin' ORDER BY created DESC LIMIT 300",month())).map(detail)
-   return json({clients,ready:ready(env)})
+   const states=await rows("SELECT q.account,q.state,b.running FROM qr_links q LEFT JOIN assistants b ON b.account=q.account")
+   const online=(await qrStatus(env,'admin',sid)).online
+   for(const c of clients){
+    const q=states.find(x=>x.account===c.id)
+    if(q)c.qr=!online?'Offline':q.state==='connected'?(q.running?'Enabled':'Linked'):q.state
+   }
+   return json({clients,ready:{...ready(env),online}})
   }
   if(route==='clients/checkout'){
    return await checkout(env,d.id)?json({created:true}):bad('Check plan, provider keys and subscription status before retrying.')
@@ -146,6 +169,7 @@ export async function onRequest(ctx){
    if(kb.length>20000||kb.split('\n').some(x=>x.trim()&&!/^[^|]+\|.+/.test(x)))return bad('Use keywords | reply on each line.')
    if((!old||d.password)&&!valid(d.password))return bad('Use a password of 12–200 characters.')
    if(await sql('SELECT id FROM accounts WHERE (email=? OR phone=?) AND id<>?',email,phone,k).first())return bad('Email or number ID already in use.')
+   if(old&&phone&&await sql('SELECT account FROM qr_links WHERE account=?',k).first())return bad('Disconnect QR first.')
    if(old&&old.phone!==phone&&await sql('SELECT account FROM connections WHERE account=?',k).first())return bad('Disconnect this number in the client portal first.')
    const digest=d.password?await pass(d.password):old.hash
    const mutations=[sql('INSERT INTO accounts(id,email,name,hash,plan,phone,faq,enabled,renew,created) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET email=excluded.email,name=excluded.name,hash=excluded.hash,plan=excluded.plan,phone=excluded.phone,faq=excluded.faq,enabled=excluded.enabled,renew=excluded.renew',k,email,name,digest,d.plan,phone,kb,d.enabled===true?1:0,renew,old?.created||Date.now())]

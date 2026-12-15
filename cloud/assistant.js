@@ -1,3 +1,4 @@
+import {status as qrStatus} from './qr.js'
 ﻿import {mask,faq,random} from './common.js'
 import {allow} from './answer.js'
 const enc=new TextEncoder()
@@ -5,12 +6,13 @@ const stmt=(env,q,...args)=>env.DB.prepare(q).bind(...args)
 const digits=s=>typeof s==='string'&&/^\d{5,30}$/.test(s)
 export const configured=e=>!!(e.META_APP_SECRET&&e.META_THREAD_KEY&&e.META_VERIFY_TOKEN&&/^v\d+\.\d+$/.test(e.META_GRAPH_VERSION))
 export const signupReady=e=>configured(e)&&digits(e.META_APP_ID)&&digits(e.META_CONFIG_ID)&&e.META_TOKEN_KEY?.length>=32
-export async function profile(env,c){
+export async function profile(env,c,sid){
+ const qr=await qrStatus(env,c.id,sid)
  const a=await stmt(env,'SELECT persona,running,revision FROM assistants WHERE account=?',c.id).first()
  const link=await stmt(env,'SELECT label,phone FROM connections WHERE account=?',c.id).first()
  const managed=!!(!link&&c.phone&&configured(env)&&env.META_ACCESS_TOKEN)
- const linked=!!(link&&link.phone===c.phone&&signupReady(env))||managed
- return {linked,canLink:!!signupReady(env),managed,number:link?.label||(managed?'Business number assigned by admin':''),persona:a?.persona||'',revision:a?.revision||0,running:!!(linked&&c.active&&a?.running&&c.used<c.limit),requested:!!a?.running,ai:!!env.AI}
+ const linked=qr.linked||!!(link&&link.phone===c.phone&&signupReady(env))||managed
+ return {qr,linked:!!linked,canLink:!!signupReady(env),managed,number:qr.linked?'WhatsApp Web':link?.label||(managed?'Business number assigned by admin':''),persona:a?.persona||'',revision:a?.revision||0,running:!!(linked&&c.active&&a?.running&&c.used<c.limit),requested:!!a?.running,ai:!!env.AI}
 }
 export async function writeProfile(env,id,prompt,run){
  await stmt(env,`INSERT INTO assistants(account,persona,running,revision,updated) VALUES(?,?,?,1,?)

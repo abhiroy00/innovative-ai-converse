@@ -1,0 +1,107 @@
+import {makeWASocket,useMultiFileAuthState,DisconnectReason,Browsers} from '@whiskeysockets/baileys'
+import {createHmac} from 'node:crypto'
+import {readFileSync,readdirSync,rmSync} from 'node:fs'
+import {join,resolve,dirname} from 'node:path'
+import net from 'node:net'
+import pino from 'pino'
+import QR from 'qrcode'
+import {mask} from '../cloud/common.js'
+const dir=resolve(process.env.QR_HOME||'./.qr-private')
+const key=readFileSync(join(dir,'host.key'),'utf8').trim()
+if(!/^[0-9a-f]{64}$/.test(key))throw Error('Missing host configuration')
+const digest=s=>createHmac('sha256',key).update(s).digest('hex')
+const logger=pino({level:'silent'})
+const sessions=new Map(),pending=new Map()
+const path=slot=>{if(!/^[a-f0-9]{64}$/.test(slot))throw Error();const target=resolve(dir,slot);if(dirname(target)!==dir)throw Error();return target}
+async function call(action,body={}){
+ const r=await fetch('https://innovative-ai-converse.pages.dev/api/runner',{method:'POST',redirect:'error',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({action,...body}),signal:AbortSignal.timeout(action==='reply'?35000:9000)})
+ if(!r.ok)throw Error('Cloud unavailable')
+ return r.json()
+}
+async function open(row){
+ const {slot}=row
+ const item={running:row.running,device:row.device}
+ sessions.set(slot,item)
+ const alive=()=>sessions.get(slot)===item
+ const {state,saveCreds}=await useMultiFileAuthState(path(slot))
+ if(row.device&&!state.creds.me){await call('lost',{slot});return}
+ const sock=item.sock=makeWASocket({auth:state,logger,browser:Browsers.ubuntu('Chrome'),markOnlineOnConnect:false,syncFullHistory:false,shouldSyncHistoryMessage:()=>false,shouldIgnoreJid:id=>id.endsWith('@g.us')||id.endsWith('@broadcast')||id.endsWith('@newsletter')})
+ const since=Math.floor(Date.now()/1000)
+ sock.ev.on('creds.update',()=>{if(alive())saveCreds().catch(()=>sock.end())})
+ sock.ev.on('connection.update',u=>{
+  if(!alive())return
+  if(u.qr){
+   if(item.device){call('lost',{slot}).catch(()=>{});return}
+   item.raw=u.qr
+   item.image=null
+   QR.toDataURL(u.qr,{scale:5,margin:4}).then(image=>{if(alive()&&item.raw===u.qr){item.image=image;item.last=0;publish(slot,item)}}).catch(()=>{})
+  }
+  if(u.connection==='open'){
+   item.image=item.raw=null
+   item.device=digest(sock.user.id.split(':')[0].split('@')[0])
+   item.connected=true
+   publish(slot,item)
+  }
+  if(u.connection==='close'){
+   sessions.delete(slot)
+   const reason=u.lastDisconnect?.error?.output?.statusCode
+   if([DisconnectReason.loggedOut,DisconnectReason.badSession,DisconnectReason.connectionReplaced].includes(reason))call('lost',{slot}).catch(()=>{})
+   else call('state',{slot,state:'reconnecting'}).catch(()=>{})
+  }
+ })
+ sock.ev.on('messages.upsert',({type,messages})=>{
+  if(type!=='notify'||!alive()||!item.running||!item.accepted)return
+  for(const m of messages){
+   const jid=m.key.remoteJid,body=m.message?.conversation||m.message?.extendedTextMessage?.text
+   if(m.key.fromMe||!m.key.id||!/^\d+@(s\.whatsapp\.net|lid)$/.test(jid)||!body?.trim()||!(Number(m.messageTimestamp)>=since)||Date.now()/1000-Number(m.messageTimestamp)>120)continue
+   const thread=digest(slot+'|'+jid),mid=digest(thread+'|'+m.key.id)
+   const task=(pending.get(thread)||Promise.resolve()).then(async()=>{
+    if(!alive()||!item.running)return
+    const {reply}=await call('reply',{slot,thread,mid,text:mask(body)})
+    if(!reply)return
+    let sent=false
+    try{if(alive()&&item.running){await sock.sendMessage(jid,{text:reply,linkPreview:null});sent=true}}
+    finally{await call('receipt',{slot,mid,sent})}
+   }).catch(()=>{}).finally(()=>{if(pending.get(thread)===task)pending.delete(thread)})
+   pending.set(thread,task)
+  }
+ })
+}
+async function publish(slot,item){
+ if(item.publishing)return
+ item.publishing=true
+ try{
+  if(item.connected){
+   const {accepted}=await call('state',{slot,state:'connected',device:item.device})
+   item.accepted=accepted
+   if(!accepted)await call('lost',{slot})
+  }else if(item.image){
+   await call('state',{slot,state:'scan',image:item.image})
+   item.last=Date.now()
+  }
+ }catch{}finally{item.publishing=false}
+}
+async function poll(){
+ let delay=8500
+ try{
+  const {slots}=await call('poll')
+  const wanted=new Set(slots.map(r=>r.slot))
+  for(const [slot,item] of sessions)if(!wanted.has(slot)){
+   sessions.delete(slot)
+   try{if(item.connected)await Promise.race([item.sock.logout(),new Promise(r=>setTimeout(r,2500))])}catch{}
+   item.sock?.end()
+  }
+  for(const name of readdirSync(dir))if(/^[a-f0-9]{64}$/.test(name)&&!wanted.has(name))rmSync(path(name),{recursive:true,force:true})
+  for(const row of slots){
+   const item=sessions.get(row.slot)
+   if(!row.device)delay=2300
+   if(!item){try{await open(row)}catch{sessions.delete(row.slot)}}
+   else{
+    item.running=row.running
+    if(item.connected&&(!item.accepted||row.state!=='connected')||item.image&&Date.now()-item.last>10000)publish(row.slot,item)
+   }
+  }
+ }catch{console.warn('QR host will retry')}
+ setTimeout(poll,delay)
+}
+net.createServer(s=>s.end()).once('error',()=>process.exit(1)).listen(13013,'127.0.0.1',poll)

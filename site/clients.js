@@ -12,11 +12,12 @@ async function clientManager({api,esc,money,tag}){
  target.innerHTML='<div class="tiles">'+metric('Client accounts',clients.length)+metric('Access enabled',active.length)+metric('Monthly plan value',money(active.reduce((s,c)=>s+c.monthly,0)))+metric('Replies this month',count)+'</div>'+
  '<section class="card"><div class="row"><h2>Client workspaces</h2><div class="actions"><a href="/portal" target="_blank" rel="noopener">Client login ↗</a><button id="createClient">+ New client</button></div></div><p>Each account has its own login, FAQ, message history and monthly allowance. Plan value excludes setup fees and does not track cash received.</p><input id="findClient" placeholder="Search company or email" aria-label="Search clients"><div id="accounts" class="scroll"></div></section>'+
  '<div class="pair integration"><section class="card"><h2>Integration settings</h2>'+
- provider('WhatsApp Cloud API',ready.meta,'Separate from your linked personal number')+
+ '<div class="line"><strong>WhatsApp QR host</strong>'+tag(ready.online?'Online':'Offline',!ready.online)+'</div>'+
+ provider('Optional WhatsApp Cloud API',ready.meta,'Separate from your linked personal number')+
  provider('Razorpay · '+ready.mode,ready.billing,'Plan IDs: '+(ready.plans.join(', ')||'none'))+
  provider('Website AI',ready.ai,'Customer portals preview approved FAQ answers')+
  '<small>These checks confirm local configuration only. Live connectivity and webhooks need verification.</small></section>'+
- '<section class="card dark"><h2>Onboarding checklist</h2><p>1. Create the account and add approved FAQ replies.</p><p>2. Ask the client to link WhatsApp Business in the portal, or assign a managed phone ID. Keep access off until testing is complete.</p><p>3. Set a manual access date and confirm billing separately. Enable access when ready.</p><a href="/portal" target="_blank" rel="noopener">Preview client sign-in ↗</a></section></div>'+
+ '<section class="card dark"><h2>Onboarding checklist</h2><p>1. Create the account and add approved FAQ replies.</p><p>2. Leave Meta phone ID blank. Set the access date, confirm billing and enable access.</p><p>3. Share the portal login privately. The client scans their own QR, writes a prompt and turns replies on.</p><a href="/portal" target="_blank" rel="noopener">Preview client sign-in ↗</a></section></div>'+
  '<dialog id="clientDialog"><form id="clientForm"><div class="row"><h2 id="clientHeading">New client</h2><button type="button" id="dismiss" class="light">Close</button></div>'+
  '<label>Company name<input name="name" maxlength="100" required></label><label>Client login email<input type="email" name="email" autocomplete="off" required></label>'+
  '<label id="clientPass">Client password<input name="password" type="password" minlength="12" maxlength="200" autocomplete="new-password"><small id="pwHelp">Use at least 12 characters. Share privately.</small></label>'+
@@ -30,7 +31,7 @@ async function clientManager({api,esc,money,tag}){
   $('accounts').innerHTML=list.length?'<table><thead><tr><th>Company</th><th>Plan</th><th>Usage</th><th>Access</th><th>Billing</th><th>Manage</th></tr></thead><tbody>'+list.map(c=>{
    const end=c.pay==='manual'?c.renew:c.paidUntil
    const checkout=ready.billing&&ready.plans.includes(c.plan)&&c.pay==='manual'
-   const status=!c.enabled?'Paused':!c.active?'Inactive':c.used>=c.limit?'Limit reached':!c.phone||!ready.meta?'Setup needed':'Enabled'
+   const status=!c.enabled?'Paused':!c.active?'Inactive':c.used>=c.limit?'Limit reached':c.qr||(!c.phone||!ready.meta?'Setup needed':'Enabled')
    return '<tr><td>'+esc(c.name)+'<small>'+esc(c.email)+'</small></td><td>'+esc(c.plan)+'<small>'+money(c.monthly)+'/mo</small></td><td>'+c.used+' / '+c.limit+'<progress max="'+c.limit+'" value="'+c.used+'"></progress></td><td>'+tag(status,status!=='Enabled')+'<small>'+(end?new Date(end).toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata'}):'Pending')+'</small></td><td>'+esc(c.pay)+(checkout?'<br><button class="link" data-pay="'+c.id+'">Create subscription</button>':c.link&&c.pay==='created'?'<br><a href="'+esc(c.link)+'" target="_blank" rel="noopener">Checkout ↗</a>':'')+'</td><td><button class="light" data-client="'+c.id+'">Manage</button></td></tr>'
   }).join('')+'</tbody></table>':'<div class="empty">'+(clients.length?'No matching accounts.':'No client accounts yet. Create a draft to get started.')+'</div>'
  }

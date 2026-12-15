@@ -5,3 +5,6 @@ dist/
 .dev.vars*
 *.sqlite*
 *.log
+
+.qr-private/
+*.key

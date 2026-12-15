@@ -1,0 +1,72 @@
+import {hash,same,random,mask,plans} from './common.js'
+import {compose} from './assistant.js'
+const sql=(e,q,...a)=>e.DB.prepare(q).bind(...a)
+const live="a.enabled=1 AND a.phone IS NULL AND coalesce(s.paidUntil,a.renew)>? AND coalesce(s.pay,'manual') NOT IN ('paused','halted','cancelled','expired')"
+const join=' FROM qr_links q JOIN accounts a ON a.id=q.account LEFT JOIN subscriptions s ON s.client=a.id '
+export async function status(e,id,sid){
+ const host=await sql(e,'SELECT seen FROM qr_host WHERE id=1').first()
+ const online=host?.seen>Date.now()-35000
+ const r=await sql(e,'SELECT * FROM qr_links WHERE account=?',id).first()
+ if(!r||r.expires&&r.expires<Date.now())return {online,state:'idle'}
+ return {online,state:r.state,linked:online&&r.state==='connected',image:online&&r.sid===sid&&r.updated>Date.now()-19000?r.image:null}
+}
+export async function link(e,c,sid,action){
+ const now=Date.now()
+ if(action==='remove'){
+  await e.DB.batch([sql(e,'DELETE FROM qr_links WHERE account=?',c.id),sql(e,'UPDATE assistants SET running=0,revision=revision+1 WHERE account=?',c.id)])
+ }else if(action==='start'){
+  if(!c.active||c.phone||!(await status(e,c.id,sid)).online)return false
+  const r=await sql(e,"INSERT INTO qr_links VALUES(?,?,?,'starting',NULL,?,?,NULL) ON CONFLICT(account) DO UPDATE SET slot=excluded.slot,sid=excluded.sid,state='starting',image=NULL,updated=excluded.updated,expires=excluded.expires,device=NULL WHERE qr_links.expires>0 AND qr_links.expires<? RETURNING slot",c.id,random(),sid,now,now+120000,now).first()
+  if(r)await sql(e,'UPDATE assistants SET running=0,revision=revision+1 WHERE account=?',c.id).run()
+ }
+ return status(e,c.id,sid)
+}
+export async function relay(e,token,d){
+ const host=await sql(e,'SELECT digest,seen FROM qr_host WHERE id=1').first()
+ if(!host||!same(host.digest,await hash(token)))return null
+ const now=Date.now()
+ if(d.action==='poll'){
+  if(host.seen<now-35000)await sql(e,"UPDATE qr_links SET state='reconnecting' WHERE state='connected'").run()
+  await sql(e,'UPDATE qr_host SET seen=? WHERE id=1',now).run()
+  await sql(e,'DELETE FROM qr_links WHERE expires>0 AND expires<?',now).run()
+  await sql(e,'DELETE FROM qr_links WHERE slot IN (SELECT q.slot'+join+'WHERE NOT ('+live+'))',now).run()
+  if(Math.floor(now/60000)!==Math.floor(host.seen/60000))await sql(e,"UPDATE messages SET state='unknown' WHERE thread LIKE 'qr_%' AND state='pending' AND at<?",now-180000).run()
+  const rows=await sql(e,'SELECT q.slot,q.device,q.state,q.account,b.running'+join+'LEFT JOIN assistants b ON b.account=a.id WHERE '+live,now).all()
+  return {slots:rows.results}
+ }
+ const slot=d.slot
+ if(!/^[a-f0-9]{64}$/.test(slot))return {}
+ if(d.action==='lost'){
+  await e.DB.batch([sql(e,'UPDATE assistants SET running=0,revision=revision+1 WHERE account=(SELECT account FROM qr_links WHERE slot=?)',slot),sql(e,'DELETE FROM qr_links WHERE slot=?',slot)])
+  return {}
+ }
+ if(d.action==='state'){
+  if(d.state==='scan'&&/^data:image\/png;base64,[\w+/=]+$/.test(d.image)){
+   await sql(e,"UPDATE qr_links SET state='scan',image=?,updated=? WHERE slot=? AND expires>?",d.image,now,slot,now).run()
+  }else if(d.state==='connected'&&/^[a-f0-9]{64}$/.test(d.device)){
+   const ok=await sql(e,"UPDATE OR IGNORE qr_links SET state='connected',device=?,expires=0,sid=NULL,image=NULL,updated=? WHERE slot=? AND (expires=0 OR expires>?) AND (device IS NULL OR device=?) RETURNING account",d.device,now,slot,now,d.device).first()
+   return {accepted:!!ok}
+  }else if(d.state==='reconnecting')await sql(e,"UPDATE qr_links SET state='reconnecting',image=NULL WHERE slot=?",slot).run()
+  return {}
+ }
+ if(!/^[a-f0-9]{64}$/.test(d.mid))return {}
+ const mid=slot+':'+d.mid
+ if(d.action==='receipt'){
+  await sql(e,"UPDATE messages SET state=? WHERE id=? AND state='pending'",d.sent===true?'sent':'failed',mid).run()
+  return {}
+ }
+ if(d.action!=='reply'||!d.text?.trim()||!/^[a-f0-9]{64}$/.test(d.thread))return {}
+ const thread='qr_'+d.thread
+ const eligible=()=>sql(e,"SELECT a.*,b.persona,b.revision"+join+"JOIN assistants b ON b.account=q.account WHERE q.slot=? AND q.state='connected' AND b.running=1 AND "+live+" AND NOT EXISTS(SELECT 1 FROM leads WHERE id=? AND json_extract(record,'$.paused')=1)",slot,Date.now(),thread).first()
+ const c=await eligible()
+ if(!c)return {}
+ const period=new Date(now+19800000).toISOString().slice(0,7)
+ const question=mask(d.text)
+ const reserved=await sql(e,"INSERT OR IGNORE INTO messages SELECT ?,?,?,?,?,?,'','pending',0 WHERE (SELECT count(*) FROM messages WHERE account=? AND period=? AND state IN ('sent','pending'))<? RETURNING id",mid,c.id,thread,now,period,question,c.id,period,plans[c.plan][1]).first()
+ if(!reserved)return {}
+ const history=(await sql(e,"SELECT question,answer FROM messages WHERE account=? AND thread=? AND state='sent' AND at>? ORDER BY at DESC LIMIT 3",c.id,thread,now-86400000).all()).results.reverse().flatMap(r=>[{role:'user',content:r.question.slice(0,250)},{role:'assistant',content:r.answer.slice(0,250)}])
+ const {answer}=await compose(e,c,c.persona,question,false,history)
+ const allowed=(await eligible())?.revision===c.revision
+ await sql(e,'UPDATE messages SET answer=?,ms=?,state=? WHERE id=?',mask(answer),Date.now()-now,allowed?'pending':'paused',mid).run()
+ return allowed?{reply:'[AI assistant] '+answer}:{}
+}
