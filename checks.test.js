@@ -29,3 +29,15 @@ for(const [q,url,prev] of [
 test('personal greetings do not get a marketing link',()=>{
  for(const q of ['hello bhai','good morning','kaise ho?','happy birthday','thank you'])assert.deepEqual(search(q),[])
 })
+test('sample dashboard is isolated from private services',()=>{
+ const js=fs.readFileSync('site/desk.js','utf8')
+ assert.equal(js.match(/fetch\(/g).length,1)
+ assert.ok(js.includes("fetch('/library.json')"))
+ assert.doesNotMatch(js,/localhost|127\.0\.0\.1|\/clients\/|\/portal\/|\.wa-private|DEMO_SHARED_SECRET/)
+ const library=JSON.parse(fs.readFileSync('site/library.json','utf8'))
+ assert.equal(library.items.length,pages.length)
+ assert.equal(library.stats.chunks,stats.chunks)
+})
+test('common Hindi and Hinglish queries',()=>{
+ for(const [q,topic] of [['बिल की फोटो से टैक्स निकालना है','invoice-ocr'],['Meri PDF se jawab dene wala bot chahiye','rag-development'],['आपका दफ्तर कहाँ है?','contact.php']])assert.ok(search(q)[0]?.url.includes(topic))
+})
