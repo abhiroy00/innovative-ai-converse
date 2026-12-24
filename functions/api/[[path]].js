@@ -78,6 +78,7 @@ export async function onRequest(ctx){
    const a=await profile(env,client,sid)
    if(route==='portal/qr'){
     if(!['start','status','remove'].includes(d.action))return bad('Invalid request')
+    if(d.action==='start'&&client.phone)return bad('Meta ID assigned. Ask the administrator to select WhatsApp Web in the client settings before using QR.',409)
     if(d.action==='start'&&!await allow(db,'link:'+id,6,60000))return bad('Wait one minute and retry.',429)
     const result=await qrLink(env,client,sid,d.action)
     return result?json(result):bad('Check plan access and WhatsApp host status.')

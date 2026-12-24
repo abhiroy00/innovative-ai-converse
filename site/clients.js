@@ -22,7 +22,7 @@ async function clientManager({api,esc,money,tag}){
  '<label>Company name<input name="name" maxlength="100" required></label><label>Client login email<input type="email" name="email" autocomplete="off" required></label>'+
  '<label id="clientPass">Client password<input name="password" type="password" minlength="12" maxlength="200" autocomplete="new-password"><small id="pwHelp">Use at least 12 characters. Share privately.</small></label>'+
  '<div class="pair"><label>Plan<select name="plan"><option>Starter</option><option>Growth</option><option>Business</option></select></label><label>Manual access through<input name="until" type="date" required></label></div>'+
- '<label>Meta phone number ID<input name="phone" inputmode="numeric" pattern="[0-9]{5,30}" placeholder="Optional for a draft"></label>'+
+ '<label>Connection method<select id="channel"><option value="qr">WhatsApp Web · QR code</option><option value="meta">Meta Cloud API</option></select><small id="channelHelp"></small></label><label id="metaField">Meta phone number ID<input name="phone" inputmode="numeric" pattern="[0-9]{5,30}" placeholder="ID from Meta Business Manager"></label>'+
  '<label>Approved FAQ replies<textarea name="faq" maxlength="20000" rows="5" placeholder="hours timing | We open at 10 AM.&#10;address location | Our store is in Delhi."></textarea><small>Enter keywords, a vertical bar and the approved answer on each line. Use only this client’s content.</small></label>'+
  '<label class="toggle"><input name="enabled" type="checkbox"> Enable automated replies within the access period</label><div id="clientError" role="alert"></div><button id="saveClient">Save client</button></form></dialog>'
  function draw(){
@@ -36,9 +36,20 @@ async function clientManager({api,esc,money,tag}){
   }).join('')+'</tbody></table>':'<div class="empty">'+(clients.length?'No matching accounts.':'No client accounts yet. Create a draft to get started.')+'</div>'
  }
  const f=$('clientForm')
- let id
+ let id,originalPhone
+ function channel(){
+  const meta=$('channel').value==='meta'
+  $('metaField').hidden=!meta
+  f.elements.phone.disabled=!meta
+  f.elements.phone.required=meta
+  $('channelHelp').textContent=meta?'Use the ID issued by Meta. Never enter a mobile number here.':'The client scans a private QR in the portal. No phone number is required. This unofficial method carries account restriction risk.'
+ }
+ $('channel').onchange=channel
  function edit(c={}){
   f.reset();id=c.id
+  originalPhone=c.phone
+  $('channel').value=c.phone?'meta':'qr'
+  channel()
   $('clientHeading').textContent=id?'Manage client':'New client'
   $('clientError').textContent=''
   for(const k of ['name','email','phone','faq','plan'])if(c[k])f.elements[k].value=c[k]
@@ -64,7 +75,9 @@ async function clientManager({api,esc,money,tag}){
   }
  }
  f.onsubmit=async e=>{
-  e.preventDefault();$('saveClient').disabled=true
+  e.preventDefault()
+  if(originalPhone&&$('channel').value==='qr'&&!confirm('Remove the Meta ID and pause automated replies for this client?'))return
+  $('saveClient').disabled=true
   try{
    await api('clients/save',{...Object.fromEntries(new FormData(f)),id,plan:f.elements.plan.value,enabled:f.elements.enabled.checked})
    $('clientDialog').close();await clientManager({api,esc,money,tag})

@@ -53,6 +53,10 @@ test('admin, cloud CRM and client access are isolated',async t=>{
  assert.equal((await runner('poll',{},'b'.repeat(64))).status,403)
  await runner('poll')
  const qr=async(action,k=key)=>(await call('portal/qr',{action},k)).json()
+ db.prepare('UPDATE accounts SET phone=? WHERE email=?').run('123456789',fixture.email)
+ assert.equal((await call('portal/qr',{action:'start'},key)).status,409)
+ assert.equal((await (await call('portal/me',{},key)).json()).client.assistant.metaAssigned,true)
+ db.prepare('UPDATE accounts SET phone=NULL WHERE email=?').run(fixture.email)
  assert.equal((await qr('start')).state,'starting')
  const {slot}=(await (await runner('poll')).json()).slots[0]
  const image='data:image/png;base64,AAAA'

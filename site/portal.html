@@ -5,10 +5,15 @@
 <p>Sign in to set up your WhatsApp assistant.</p>
 <label>Email<input required id="email" type="email" autocomplete="username"></label>
 <label>Password<input required id="password" type="password" autocomplete="current-password"></label>
-<button>Sign in</button><div id="authError" role="alert"></div><a href="/">Try the public demo ↗</a></form></section>
+<button>Sign in</button><div id="authError" role="alert"></div><a href="/plans">View plans &amp; request access ↗</a></form></section>
 <main id="portal" hidden>
 <header><div><small>INNOVATIVE AI &nbsp; / &nbsp; <span id="company"></span></small><h1>WhatsApp assistant</h1></div><div class="actions"><span id="state" class="tag warn">Off</span><button id="exit" class="light">Sign out</button></div></header>
-<section id="linkCard" class="card row"><div class="flex"><div class="step">1</div><div><h2>Link WhatsApp</h2><p id="connection"></p></div></div><div><button id="scan" hidden>Show QR code</button><button class="light" id="cancelQR" hidden>Disconnect</button><button class="light" id="unlink" hidden>Disconnect</button></div></section>
+<section class="overview" aria-label="Subscription">
+<div><small>Monthly plan</small><strong id="tier"></strong><a href="/plans">Compare plans ↗</a></div>
+<div><small>Monthly replies</small><strong id="usage"></strong><progress id="meter" aria-label="Replies used"></progress></div>
+<div><small>Access through · IST</small><strong id="endDate"></strong><span id="access"></span></div>
+</section>
+<section id="linkCard" class="card row"><div class="flex"><div class="step">1</div><div><h2>Link WhatsApp</h2><p id="connection" role="status"></p><p id="qrError" role="alert"></p></div></div><div><button id="scan" hidden>Show QR code</button><button class="light" id="cancelQR" hidden>Disconnect</button><button class="light" id="unlink" hidden>Disconnect</button></div></section>
 <section class="card" id="pairing" hidden><img id="code" alt="Private WhatsApp linking code" hidden><div><h2>Scan with your phone</h2><p>WhatsApp → Linked devices → Link a device</p><p id="progress" role="status"></p><small>Only scan for an account you manage. This gives the service access to your WhatsApp messages. Never share this QR.</small></div></section>
 <p id="privacy">Unofficial WhatsApp Web connection. Account restrictions are possible. The provider hosts your session and processes new direct texts through Cloudflare AI. Groups and media are skipped. You can unlink from your phone anytime.</p>
 <div class="pair setup">

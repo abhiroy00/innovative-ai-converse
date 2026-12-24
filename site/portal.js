@@ -30,6 +30,13 @@ function controls(){
 }
 function show({client:c,events}){
  seq++;current=c
+ el('tier').textContent=c.plan+' · ₹'+c.monthly.toLocaleString('en-IN')
+ el('usage').textContent=c.used+' / '+c.limit.toLocaleString('en-IN')
+ el('meter').max=c.limit
+ el('meter').value=c.used
+ const expiry=c.pay==='manual'?c.renew:c.paidUntil
+ el('endDate').textContent=expiry?new Date(expiry-1).toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium'}):'Pending'
+ el('access').textContent=c.active?'Active':'Inactive · Contact support'
  const a=c.assistant
  el('company').textContent=c.name;el('gate').hidden=true;el('portal').hidden=false
  el('persona').value=a.persona
@@ -77,17 +84,19 @@ function renderQR(q){
  clearTimeout(qrTimer)
  const a=current.assistant
  const exists=q.state!=='idle'
+ const meta=a.metaAssigned
  const other=a.linked&&!a.qr?.linked&&!exists
  a.qr=q
  a.linked=other||!!q.linked
  a.running=!!(a.linked&&a.requested&&current.active&&current.used<current.limit)
  const pairing=exists&&['starting','scan'].includes(q.state)
  el('unlink').hidden=!other||a.managed
- el('scan').hidden=other||exists||!current.active||!q.online
+ el('privacy').hidden=!!meta
+ el('scan').hidden=meta||other||exists||!current.active||!q.online
  el('cancelQR').hidden=!exists
  el('cancelQR').textContent=pairing?'Cancel linking':'Disconnect'
  el('pairing').hidden=!pairing
- el('connection').textContent=other?'Connected · '+a.number:!current.active?'Ask your provider to activate your plan. You can test your prompt now.':!q.online?'WhatsApp host offline. Retrying automatically.':q.linked?'Connected · WhatsApp Web':pairing?'Waiting for scan…':exists?'Reconnecting…':'Use your personal or business WhatsApp number.'
+ el('connection').textContent=other?'Connected · '+a.number:meta?'Meta ID assigned. To use QR, ask your administrator to select WhatsApp Web under Connection method.':!current.active?'Ask your provider to activate your plan. You can test your prompt now.':!q.online?'WhatsApp host offline. Retrying automatically.':q.linked?'Connected · WhatsApp Web':pairing?'Waiting for scan…':exists?'Reconnecting…':'Use your personal or business WhatsApp number.'
  el('progress').textContent=q.image?'Scan now. The code refreshes automatically.':'Preparing a private QR for this browser. If you started elsewhere, cancel and try again.'
  el('code').hidden=!q.image
  if(q.image)el('code').src=q.image
@@ -99,16 +108,20 @@ async function qrAction(action){
  clearTimeout(qrTimer)
  const request=++seq
  el('scan').disabled=true
+ el('scan').textContent=action==='start'?'Preparing QR…':'Show QR code'
+ if(action!=='status')el('qrError').textContent=''
  try{
   const q=await call('qr',{action})
   if(request!==seq)return
   if(action==='remove'||action==='start'||q.state==='idle'&&current.assistant.qr.state!=='idle')current.assistant.requested=false
   renderQR(q)
   if(action!=='status')note(action==='remove'?'Replies stopped. Check Linked devices on your phone to confirm removal.':'')
- }catch(e){note(e.message,true);qrTimer=setTimeout(()=>qrAction('status'),6000)}
- finally{el('scan').disabled=false}
+ }catch(e){el('qrError').textContent=e.message;qrTimer=setTimeout(()=>qrAction('status'),6000)}
+ finally{el('scan').disabled=false;el('scan').textContent='Show QR code'}
 }
-el('scan').onclick=()=>qrAction('start')
+el('scan').onclick=()=>{
+ if(confirm('Link a number you manage? This unofficial connection lets the provider host your session and access messages. Account restrictions are possible.'))qrAction('start')
+}
 el('cancelQR').onclick=()=>{if(confirm('Stop replies and remove this WhatsApp session?'))qrAction('remove')}
 el('unlink').onclick=async()=>{
  if(!confirm('Stop replies and remove this workspace’s access token? Revoke the integration in Meta separately.'))return
