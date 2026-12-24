@@ -22,6 +22,15 @@ test('admin, cloud CRM and client access are isolated',async t=>{
  const cookie=auth.headers.get('set-cookie').split(';')[0]
  assert.equal((await call('lead',{stage:'New',name:'Example',value:50},cookie)).status,200)
  assert.equal(Object.keys((await (await call('desk',{},cookie)).json()).records).length,1)
+ const inquiry={name:'Shop',email:'shop@example.test',plan:'Growth',consent:true,value:1}
+ assert.equal((await call('enquiry',{...inquiry,consent:false})).status,400)
+ assert.equal((await call('enquiry',{...inquiry,plan:'Free'})).status,400)
+ for(let i=0;i<2;i++)assert.equal((await call('enquiry',inquiry)).status,200)
+ const requests=Object.values((await (await call('desk',{},cookie)).json()).records).filter(r=>r.email===inquiry.email)
+ assert.equal(requests.length,1)
+ assert.equal(requests[0].value,5999)
+ assert.equal(requests[0].stage,'New')
+ assert.equal(db.prepare("SELECT count(*) n FROM accounts").get().n,1)
  const fixture={enabled:true,email:'pilot@example.test',name:'Pilot',password:crypto.randomUUID(),plan:'Growth',until:'2099-01-01',faq:'hours | Open 9 to 5'}
  assert.equal((await call('clients/save',fixture,cookie)).status,200)
  const guest=await call('portal/login',fixture)

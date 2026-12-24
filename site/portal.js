@@ -13,8 +13,35 @@ async function call(path,body={}){
  return d
 }
 function note(text,error=false){el('notice').textContent=text;el('notice').className=error?'error':''}
+let testedPrompt=null
+el('compose').onclick=()=>{
+ const offer=el('offer').value.trim()
+ if(!offer){el('draftError').textContent='Add at least one service first.';el('offer').focus();return}
+ el('draftError').textContent=''
+ if(el('persona').value.trim()&&!confirm('Replace the current draft?'))return
+ const hours=el('hours').value.trim()
+ el('persona').value=[
+  'You are the WhatsApp assistant for '+current.name+'. Use '+el('voice').value+'. Keep answers short and ask one useful follow-up at a time.',
+  'Services: '+offer,
+  hours?'Opening hours: '+hours:'',
+  el('handoff').value.trim(),
+  'Use only approved information. Never invent prices, availability or booking confirmations. If unsure, say the team needs to confirm.'
+ ].filter(Boolean).join('\n')
+ el('builder').open=false
+ el('persona').focus()
+ controls()
+}
 function controls(){
  const c=current,a=c.assistant
+ const prompt=el('persona').value.trim()
+ const steps=[a.linked,!!prompt,!!prompt&&testedPrompt===prompt,a.running]
+ const next=steps.indexOf(false)
+ document.querySelectorAll('#journey a').forEach((link,i)=>{
+  link.classList.toggle('complete',!!steps[i])
+  if(i===next)link.setAttribute('aria-current','step')
+  else link.removeAttribute('aria-current')
+ })
+ el('compose').disabled=busy
  dirty=el('persona').value.trim()!==a.persona
  el('counter').textContent=el('persona').value.length+' / 1400'+(dirty?' · Unsaved':'')
  el('save').disabled=busy||!dirty||!el('persona').value.trim()
@@ -73,7 +100,7 @@ async function save(action){
  busy=true;controls();el('persona').disabled=true
  try{
   show(await call('assistant',{action,persona:draft}))
-  if(action==='pause')el('persona').value=draft
+  if(action==='pause'){el('persona').value=draft;controls()}
   note(action==='start'?'Auto-replies enabled.':action==='pause'?'Auto-replies paused.':'Reply style saved.')
  }catch(e){note(e.message,true)}finally{busy=false;el('persona').disabled=false;controls()}
 }
@@ -133,7 +160,10 @@ el('try').onsubmit=async e=>{
  if(!text)return
  el('question').textContent=text;el('test').disabled=true;el('kind').textContent='AI assistant';el('answer').textContent='Writing a reply…'
  try{
-  const r=await call('preview',{text,persona:el('persona').value})
+  const persona=el('persona').value
+  const r=await call('preview',{text,persona})
+  testedPrompt=r.ai?persona.trim():null
+  controls()
   el('kind').textContent=r.ai?'AI assistant · Prompt preview':'FAQ preview · Style not applied'
   el('answer').textContent=r.answer
  }catch(err){el('answer').textContent=err.message}finally{el('test').disabled=false}

@@ -1,4 +1,4 @@
-async function clientManager({api,esc,money,tag}){
+async function clientManager({api,esc,money,tag,draft}){
  const target=document.getElementById('panel')
  const $=id=>document.getElementById(id)
  target.innerHTML='<div class="card">Loading workspaces…</div>'
@@ -10,7 +10,7 @@ async function clientManager({api,esc,money,tag}){
  const metric=(k,v)=>'<div class="card metric"><small>'+k+'</small><strong>'+esc(v)+'</strong></div>'
  const provider=(name,ok,desc)=>'<div class="line"><div><strong>'+name+'</strong><small>'+desc+'</small></div>'+tag(ok?'Keys set':'Not configured',!ok)+'</div>'
  target.innerHTML='<div class="tiles">'+metric('Client accounts',clients.length)+metric('Access enabled',active.length)+metric('Monthly plan value',money(active.reduce((s,c)=>s+c.monthly,0)))+metric('Replies this month',count)+'</div>'+
- '<section class="card"><div class="row"><h2>Client workspaces</h2><div class="actions"><a href="/portal" target="_blank" rel="noopener">Client login ↗</a><button id="createClient">+ New client</button></div></div><p>Each account has its own login, FAQ, message history and monthly allowance. Plan value excludes setup fees and does not track cash received.</p><input id="findClient" placeholder="Search company or email" aria-label="Search clients"><div id="accounts" class="scroll"></div></section>'+
+ '<section class="card"><div class="row"><h2>Client workspaces</h2><div class="actions"><a href="/portal" target="_blank" rel="noopener">Client login ↗</a><button id="createClient">+ New client</button></div></div><p>Each account has its own login, FAQ, message history and monthly allowance. Plan value excludes setup fees and does not track cash received.</p><div id="segments" class="actions"></div><input id="findClient" placeholder="Search company or email" aria-label="Search clients"><div id="accounts" class="scroll"></div></section>'+
  '<div class="pair integration"><section class="card"><h2>Integration settings</h2>'+
  '<div class="line"><strong>WhatsApp QR host</strong>'+tag(ready.online?'Online':'Offline',!ready.online)+'</div>'+
  provider('Optional WhatsApp Cloud API',ready.meta,'Separate from your linked personal number')+
@@ -25,9 +25,23 @@ async function clientManager({api,esc,money,tag}){
  '<label>Connection method<select id="channel"><option value="qr">WhatsApp Web · QR code</option><option value="meta">Meta Cloud API</option></select><small id="channelHelp"></small></label><label id="metaField">Meta phone number ID<input name="phone" inputmode="numeric" pattern="[0-9]{5,30}" placeholder="ID from Meta Business Manager"></label>'+
  '<label>Approved FAQ replies<textarea name="faq" maxlength="20000" rows="5" placeholder="hours timing | We open at 10 AM.&#10;address location | Our store is in Delhi."></textarea><small>Enter keywords, a vertical bar and the approved answer on each line. Use only this client’s content.</small></label>'+
  '<label class="toggle"><input name="enabled" type="checkbox"> Enable automated replies within the access period</label><div id="clientError" role="alert"></div><button id="saveClient">Save client</button></form></dialog>'
+ const segments={
+  'All clients':()=>true,
+  'Needs linking':c=>c.active&&!c.phone&&!['Linked','Enabled'].includes(c.qr),
+  'Due in 7 days':c=>c.active&&(c.pay==='manual'?c.renew:c.paidUntil)<Date.now()+604800000,
+  'Usage ≥ 80%':c=>c.active&&c.used>=c.limit*.8,
+  'Inactive':c=>!c.active
+ }
+ let segment='All clients'
+ $('segments').onclick=e=>{
+  if(!e.target.dataset.segment)return
+  segment=e.target.dataset.segment
+  draw()
+ }
  function draw(){
+  $('segments').innerHTML=Object.entries(segments).map(([label,match])=>'<button class="light" aria-pressed="'+(segment===label)+'" data-segment="'+label+'">'+label+' · '+clients.filter(match).length+'</button>').join('')
   const q=$('findClient').value.toLowerCase()
-  const list=clients.filter(c=>(c.name+' '+c.email).toLowerCase().includes(q))
+  const list=clients.filter(segments[segment]).filter(c=>(c.name+' '+c.email).toLowerCase().includes(q))
   $('accounts').innerHTML=list.length?'<table><thead><tr><th>Company</th><th>Plan</th><th>Usage</th><th>Access</th><th>Billing</th><th>Manage</th></tr></thead><tbody>'+list.map(c=>{
    const end=c.pay==='manual'?c.renew:c.paidUntil
    const checkout=ready.billing&&ready.plans.includes(c.plan)&&c.pay==='manual'
@@ -59,6 +73,10 @@ async function clientManager({api,esc,money,tag}){
   f.elements.until.readOnly=f.elements.plan.disabled
   f.elements.password.required=!id
   $('pwHelp').textContent=id?'Leave blank to keep the current password.':'Use at least 12 characters. Share privately.'
+  if(c===draft){
+   f.elements.enabled.checked=false
+   $('pwHelp').textContent='Website enquiry. Verify email and billing before enabling access. Use a unique password.'
+  }
   $('clientDialog').showModal()
  }
  $('findClient').oninput=draw
@@ -85,5 +103,12 @@ async function clientManager({api,esc,money,tag}){
   finally{if($('saveClient'))$('saveClient').disabled=false}
  }
  draw()
+ if(draft){
+  const existing=clients.find(c=>c.email===draft.email)
+  if(existing){
+   $('findClient').value=draft.email
+   draw()
+  }else edit(draft)
+ }
  }catch(e){if(location.hash==='#clients')target.textContent=e.message}
 }

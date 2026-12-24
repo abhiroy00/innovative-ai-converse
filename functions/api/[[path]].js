@@ -40,6 +40,17 @@ export async function onRequest(ctx){
   if(route==='ask'){
    try{return json({reply:await ask(ctx,d,ip)})}catch{return json({reply:null})}
   }
+  if(route==='enquiry'){
+   if(!await allow(db,'enquiry:'+ip,5,3600000))return bad('Too many requests. Please try again later.',429)
+   const name=String(d.name||'').trim(),email=String(d.email||'').trim().toLowerCase()
+   if(d.consent!==true||!name||name.length>90||/^[=+@-]|[<>\r\n]/.test(name)||email.length>180||!/^\w[\w.+-]*@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email)||typeof d.plan!=='string'||!Object.hasOwn(plans,d.plan))return bad('Check your business name, email, plan and consent.')
+   const stamp=Date.now(),day=new Date(stamp+19800000).toISOString().slice(0,10)
+   const digest=await hash(email+'|'+day+'|'+d.plan)
+   const id='lead_'+[digest.slice(0,8),digest.slice(8,12),digest.slice(12,16),digest.slice(16,20),digest.slice(20,32)].join('-')
+   const record={name,email,plan:d.plan,phone:'',stage:'New',next:day,updated:new Date(stamp).toISOString(),value:plans[d.plan][0],notes:'Website enquiry · '+d.plan+' · '+email+' · Contact requested. Verify ownership before activation.'}
+   await sql('INSERT OR IGNORE INTO leads VALUES(?,?,?)',id,JSON.stringify(record),stamp).run()
+   return json({received:true})
+  }
   const guest=route.startsWith('portal/'),key=guest?'__Host-client':'__Host-owner'
   const token=(request.headers.get('Cookie')||'').split('; ').find(x=>x.startsWith(key+'='))?.split('=')[1]
   const sid=token?await hash(token):''

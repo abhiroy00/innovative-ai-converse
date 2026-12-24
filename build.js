@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import {createHash} from 'node:crypto'
 fs.mkdirSync('dist',{recursive:true})
-for(const name of ['plans.css','index.html','admin.html','admin.js','clients.js','portal.html','portal.js','portal.css','connect.js','logo.svg','dashboard.html','desk.js','desk.css','library.json','style.css','app.js','lookup.js','search.js','knowledge.json','_headers','_redirects']){
+for(const name of ['plans.js','plans.css','index.html','admin.html','admin.js','clients.js','portal.html','portal.js','portal.css','connect.js','logo.svg','dashboard.html','desk.js','desk.css','library.json','style.css','app.js','lookup.js','search.js','knowledge.json','_headers','_redirects']){
  fs.copyFileSync('site/'+name,'dist/'+name)
 }
 fs.writeFileSync('dist/404.html','<a href="/">Return to Innovative AI</a>')
@@ -14,7 +14,7 @@ for(const {title,url,chunks} of JSON.parse(fs.readFileSync('site/knowledge.json'
 fs.writeFileSync('dist/_routes.json',JSON.stringify({version:1,include:['/api/*'],exclude:[]}))
 import {plans} from './cloud/common.js'
 const cards=Object.entries(plans).map(([name,[price,limit]])=>
- `<article><h3>${name}</h3><strong>₹${price.toLocaleString('en-IN')}</strong> / month
+ `<article data-limit="${limit}" data-plan="${name}"><h3>${name}</h3><strong>₹${price.toLocaleString('en-IN')}</strong> / month
  <p>${limit.toLocaleString('en-IN')} replies per month</p>
- <a class="btn" href="https://innovativeais.com/contact.php?plan=${name}">Enquire about ${name} ↗</a></article>`)
+ <a class="btn" href="#request">Request ${name} →</a></article>`)
 fs.writeFileSync('dist/plans.html',fs.readFileSync('site/plans.html','utf8').replace('{{plans}}',cards.join('')))

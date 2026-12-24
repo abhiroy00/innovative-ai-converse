@@ -11,3 +11,25 @@
 #qrError{color:#ac3417;max-width:48ch}
 #qrError:empty{display:none}
 @media(max-width:660px){.overview{grid-template-columns:1fr 1fr;padding:18px;gap:14px}.overview strong{font-size:16px}.overview div:last-child{grid-column:1/-1}.overview progress{width:100%}}
+
+#portal{padding:32px 24px 80px}
+#portal header h1{font-size:clamp(26px,4vw,38px);letter-spacing:-.045em}
+.overview{background:radial-gradient(ellipse at 90% 20%,#176251,transparent 52%),#093932;padding:28px 32px;box-shadow:0 12px 27px #17453610}
+.overview div+div{padding-left:24px;border-left:1px solid #ffffff38}
+#journey{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:22px 0;counter-reset:stage;padding:0;white-space:normal}
+#journey a{display:flex;gap:9px;align-items:center;color:#52675f;padding:12px 5px;border-bottom:3px solid #d9e6df;font-size:14px}
+#journey a:before{counter-increment:stage;content:counter(stage);border:1px solid #ceded4;border-radius:50%;display:grid;place-items:center;width:24px;height:24px;flex:none}
+#journey a.complete,#journey a[aria-current]{color:#065844;border-color:#128064}
+#journey .complete:before{content:"✓";background:#c7f4d5}
+#journey [aria-current]:before{background:#075c48;color:white}
+#portal section{scroll-margin-top:22px}
+#portal .step{display:none}
+#portal h2{letter-spacing:-.025em}
+#builder{background:#edf6f0;padding:15px;border-radius:14px;margin:16px 0;color:#115343}
+#builder button{margin-top:10px}
+#builder textarea{resize:vertical}
+#draftError:empty{display:none}
+.preview{background:radial-gradient(#cee2da 1px,transparent 1px) 0 0 / 16px 16px,#eaf4ed}
+.preview .chatlabel{padding:6px 10px;margin:0 auto 20px;border-radius:20px;font-size:10px;font-weight:700;color:#52695f;letter-spacing:.08em}
+#portal .activation{background:#dff6e9}
+@media(max-width:670px){#portal{padding:18px 12px 52px}.overview{padding:18px}.overview div+div{padding-left:0;border:none}#journey{grid-template-columns:1fr 1fr}#journey a{font-size:12px;gap:5px}#portal header{gap:12px;flex-wrap:wrap}#portal .actions{flex-wrap:wrap}#portal .filters{flex-wrap:wrap}#portal #try input{min-width:0}#portal .card{padding:16px}}

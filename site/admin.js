@@ -69,6 +69,7 @@ async function refresh(automatic=false){
   $('sync').textContent='Updated '+new Date().toLocaleTimeString('en-IN')+' · Cloud workspace'
   $('alert').textContent=health.n8n==='up'?'':'AI workflow offline. Verify Docker and n8n.'
   if(!automatic||['overview','analytics','settings'].includes(page()))render()
+  else if(page()==='leads'&&!$('edit').open&&$('result'))leadTable()
   else if(page()==='inbox'&&!$('filter')?.value&&!$('edit').open)render()
  }catch(e){$('alert').textContent=e.message}
 }
@@ -103,10 +104,11 @@ function inbox(){
  const record=data.records[c.id]||{}
  return '<div class="card inbox"><div class="left"><h2>WhatsApp chats</h2><input id="filter" placeholder="Search chats" aria-label="Search chats"><div id="items">'+data.inbox.map(conversation).join('')+'</div></div><div class="right"><div class="row"><h2>'+esc(leadName(c.id))+'</h2>'+tag(record.paused?'Manual handling':'Cloud channel',record.paused)+'</div><p>Last activity '+stamp(c.last)+' · Recent masked workflow history</p><div class="messages">'+c.history.map(m=>'<div class="bubble '+(m.role==='assistant'?'assistant':'')+'"><small>'+(m.role==='assistant'?'AI response':'Incoming')+'</small>'+esc(m.content)+'</div>').join('')+'</div><div class="row"><button data-edit="'+c.id+'">'+(record.stage?'Edit lead':'Save as lead')+'</button><button class="light" data-pause="'+c.id+'">'+(record.paused?'Resume AI':'Pause AI for this chat')+'</button></div><p>Provider acceptance does not confirm delivery. Paused chats are handled outside this workspace.</p></div></div>'
 }
+let onboardingDraft
 function leadTable(){
  const q=$('filter').value.toLowerCase(),stage=$('stage').value
- const list=rows().filter(r=>(!stage||(stage==='Due'?due().some(d=>d.id===r.id):r.stage===stage))&&[r.name,r.phone,r.notes].join(' ').toLowerCase().includes(q))
- $('result').innerHTML=list.length?'<table><thead><tr><th>Contact</th><th>Stage</th><th>Value</th><th>Follow-up</th><th></th></tr></thead><tbody>'+list.map(r=>'<tr><td>'+esc(r.name)+'<small>'+esc(r.phone)+'</small></td><td>'+tag(r.stage,r.stage==='Lost')+'</td><td>'+money(r.value)+'</td><td>'+(r.next&&pending(r)&&r.next<=now()?tag(r.next,true):esc(r.next||'—'))+'</td><td><button class="light" data-edit="'+r.id+'">Edit</button></td></tr>').join('')+'</tbody></table>':empty('No matching leads. Add one or save a conversation from the inbox.')
+ const list=rows().filter(r=>(!stage||(stage==='Due'?due().some(d=>d.id===r.id):r.stage===stage))&&[r.name,r.phone,r.email,r.notes].join(' ').toLowerCase().includes(q))
+ $('result').innerHTML=list.length?'<table><thead><tr><th>Contact</th><th>Stage</th><th>Value</th><th>Follow-up</th><th></th></tr></thead><tbody>'+list.map(r=>'<tr><td>'+esc(r.name)+'<small>'+esc(r.phone||r.email||'')+'</small></td><td>'+tag(r.stage,r.stage==='Lost')+'</td><td>'+money(r.value)+'</td><td>'+(r.next&&pending(r)&&r.next<=now()?tag(r.next,true):esc(r.next||'—'))+'</td><td><button class="light" data-edit="'+r.id+'">Edit</button>'+(r.plan&&r.email?'<button class="light" data-onboard="'+r.id+'">Set up '+esc(r.plan)+'</button>':'')+'</td></tr>').join('')+'</tbody></table>':empty('No matching leads. Add one or save a conversation from the inbox.')
 }
 function leads(){
  return '<div class="card"><div class="row"><h2>Sales pipeline · '+rows().length+'</h2><button class="light" id="export">Export all CSV</button></div><div class="filters"><input id="filter" placeholder="Search leads or notes" aria-label="Search leads"><select id="stage" aria-label="Stage"><option value="">All stages</option><option value="Due">Follow-ups due</option>'+stages.map(v=>'<option>'+v+'</option>').join('')+'</select></div><div id="result" class="scroll"></div></div>'
@@ -172,7 +174,7 @@ function render(){
  const k=page()
  $('title').textContent=pages[k]
  $('nav').innerHTML=Object.entries(pages).map(([key,label])=>'<a href="#'+key+'" class="'+(key===k?'active':'')+'">'+icon(key)+label+'</a>').join('')
- if(k==='clients'){clientManager({api,esc,money,tag,now,stamp});return}
+ if(k==='clients'){clientManager({api,esc,money,tag,draft:onboardingDraft});onboardingDraft=null;return}
  $('panel').innerHTML=({overview,inbox,leads,analytics,knowledge,quotes,settings})[k]()
  if(k==='leads'){$('filter').oninput=$('stage').onchange=leadTable;leadTable();$('export').onclick=csv}
  if(k==='inbox'&&$('filter')){
@@ -186,6 +188,12 @@ $('panel').onclick=async e=>{
  const b=e.target.closest('button')
  if(!b)return
  const d=b.dataset
+ if(d.onboard){
+  const {name,email,plan}=data.records[d.onboard]
+  onboardingDraft={name,email,plan}
+  location.hash='clients'
+  return
+ }
  if(d.chat){selected=d.chat;if(page()==='inbox')render();else location.hash='inbox'}
  if(d.edit)edit(d.edit)
  if(d.pause){
