@@ -6,7 +6,7 @@ const presets=[
 ]
 let current,dirty=false,busy=false
 async function call(path,body={}){
- const r=await fetch('/api/portal/'+path,{method:'POST',headers:{'X-Local':'1','Content-Type':'application/json'},body:JSON.stringify(body)})
+ const r=await fetch('/api/portal/'+path,{signal:path==='qr'?AbortSignal.timeout(12000):undefined,method:'POST',headers:{'X-Local':'1','Content-Type':'application/json'},body:JSON.stringify(body)})
  if(r.status===401&&path!=='login'&&path!=='me')location.reload()
  const d=await r.json()
  if(!r.ok)throw Error(d.error||'Please retry.')
@@ -116,35 +116,58 @@ function renderQR(q){
  a.qr=q
  a.linked=other||!!q.linked
  a.running=!!(a.linked&&a.requested&&current.active&&current.used<current.limit)
- const pairing=exists&&['starting','scan'].includes(q.state)
+ const phone=['phone','code'].includes(q.state)
+ const pairing=exists&&(phone||['starting','scan','failed'].includes(q.state))
+ const failed=q.state==='failed'
  el('unlink').hidden=!other||a.managed
  el('privacy').hidden=!!meta
  el('scan').hidden=meta||other||exists||!current.active||!q.online
+ el('byPhone').hidden=el('scan').hidden
+ if(exists||!current.active||meta)el('numberForm').hidden=true
  el('cancelQR').hidden=!exists
  el('cancelQR').textContent=pairing?'Cancel linking':'Disconnect'
  el('pairing').hidden=!pairing
- el('connection').textContent=other?'Connected · '+a.number:meta?'Meta ID assigned. To use QR, ask your administrator to select WhatsApp Web under Connection method.':!current.active?'Ask your provider to activate your plan. You can test your prompt now.':!q.online?'WhatsApp host offline. Retrying automatically.':q.linked?'Connected · WhatsApp Web':pairing?'Waiting for scan…':exists?'Reconnecting…':'Use your personal or business WhatsApp number.'
- el('progress').textContent=q.image?'Scan now. The code refreshes automatically.':'Preparing a private QR for this browser. If you started elsewhere, cancel and try again.'
+ el('connection').textContent=other?'Connected · '+a.number:meta?'Meta ID assigned. To use QR, ask your administrator to select WhatsApp Web under Connection method.':!current.active?'Ask your provider to activate your plan. You can test your prompt now.':!q.online?'WhatsApp host offline. Retrying automatically.':q.linked?'Connected · WhatsApp Web':failed?'Linking failed. Cancel and try again.':phone?'Phone pairing':pairing?(q.image?'Waiting for scan…':'Preparing QR…'):exists?'Reconnecting…':'Use your personal or business WhatsApp number.'
+ el('pairTitle').textContent=failed?'Please retry':phone?'Enter this code on your phone':'Scan with your phone'
+ el('pairSteps').textContent=failed?'Cancel linking, then choose QR or phone number again.':'WhatsApp → Linked devices → Link a device'+(phone?' → Link with phone number instead':'')
+ el('pairDigits').hidden=!q.code
+ el('pairDigits').textContent=q.code?q.code.slice(0,4)+'–'+q.code.slice(4):''
+ const seconds=Math.max(0,Math.ceil((q.expires-Date.now())/1000))
+ el('progress').textContent=failed?'':q.otherSession?'Started in another session. Cancel linking here to start again.':!q.online?'Host offline. Retrying…':q.image?'Scan now. The QR refreshes automatically.':q.code?'Enter the code in WhatsApp.':(phone?'Requesting code…':'Waiting for WhatsApp…')+(seconds&&seconds<95?' Taking longer than expected. Cancel linking to retry.':'')
  el('code').hidden=!q.image
  if(q.image)el('code').src=q.image
  else el('code').removeAttribute('src')
  controls()
  if(!other)qrTimer=setTimeout(()=>qrAction('status'),pairing?2400:16000)
 }
-async function qrAction(action){
+async function qrAction(action,number){
  clearTimeout(qrTimer)
  const request=++seq
- el('scan').disabled=true
+ el('getCode').disabled=el('byPhone').disabled=el('scan').disabled=true
  el('scan').textContent=action==='start'?'Preparing QR…':'Show QR code'
  if(action!=='status')el('qrError').textContent=''
  try{
-  const q=await call('qr',{action})
+  const q=await call('qr',{action,number})
+  if(action==='phone')el('pairNumber').value=''
+  const expired=action==='status'&&q.state==='idle'&&current.assistant.qr?.expires
+  if(expired)el('qrError').textContent='Linking expired or stopped. Request a fresh QR or phone code.'
+  else if(q.image||q.code||q.linked)el('qrError').textContent=''
   if(request!==seq)return
-  if(action==='remove'||action==='start'||q.state==='idle'&&current.assistant.qr.state!=='idle')current.assistant.requested=false
+  if(action==='remove'||action==='start'||action==='phone'||q.state==='idle'&&current.assistant.qr.state!=='idle')current.assistant.requested=false
   renderQR(q)
   if(action!=='status')note(action==='remove'?'Replies stopped. Check Linked devices on your phone to confirm removal.':'')
  }catch(e){el('qrError').textContent=e.message;qrTimer=setTimeout(()=>qrAction('status'),6000)}
- finally{el('scan').disabled=false;el('scan').textContent='Show QR code'}
+ finally{el('getCode').disabled=el('byPhone').disabled=el('scan').disabled=false;el('scan').textContent='Show QR code'}
+}
+el('byPhone').onclick=()=>{
+ el('numberForm').hidden=!el('numberForm').hidden
+ if(!el('numberForm').hidden)el('pairNumber').focus()
+}
+el('numberForm').onsubmit=e=>{
+ e.preventDefault()
+ const number=el('pairNumber').value.replace(/[\s()-]/g,'').replace(/^\+/,'')
+ if(!/^[1-9]\d{7,14}$/.test(number)){el('qrError').textContent='Add the country code, for example +91 before an Indian mobile number.';return}
+ if(confirm('Request a code for your own WhatsApp number? Linking gives this unofficial service access to messages and may result in account restrictions.'))qrAction('phone',number)
 }
 el('scan').onclick=()=>{
  if(confirm('Link a number you manage? This unofficial connection lets the provider host your session and access messages. Account restrictions are possible.'))qrAction('start')

@@ -88,10 +88,15 @@ export async function onRequest(ctx){
    const client=detail(c)
    const a=await profile(env,client,sid)
    if(route==='portal/qr'){
-    if(!['start','status','remove'].includes(d.action))return bad('Invalid request')
-    if(d.action==='start'&&client.phone)return bad('Meta ID assigned. Ask the administrator to select WhatsApp Web in the client settings before using QR.',409)
-    if(d.action==='start'&&!await allow(db,'link:'+id,6,60000))return bad('Wait one minute and retry.',429)
-    const result=await qrLink(env,client,sid,d.action)
+    if(!['start','phone','status','remove'].includes(d.action))return bad('Invalid request')
+    const starting=['start','phone'].includes(d.action)
+    if(d.action==='phone'){
+     if(typeof d.number!=='string'||!/^[1-9]\d{7,14}$/.test(d.number))return bad('Enter the full WhatsApp number with country code.')
+     if(!await allow(db,'pair:'+await hash(d.number),3,600000))return bad('Wait ten minutes before requesting another code.')
+    }
+    if(starting&&client.phone)return bad('Meta ID assigned. Ask the administrator to select WhatsApp Web in the client settings before using QR.',409)
+    if(starting&&!await allow(db,'link:'+id,6,60000))return bad('Wait one minute and retry.',429)
+    const result=await qrLink(env,client,sid,d.action,d.number)
     return result?json(result):bad('Check plan access and WhatsApp host status.')
    }
    if(route==='portal/link/start'){

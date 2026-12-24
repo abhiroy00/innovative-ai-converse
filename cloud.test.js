@@ -66,6 +66,18 @@ test('admin, cloud CRM and client access are isolated',async t=>{
  assert.equal((await call('portal/qr',{action:'start'},key)).status,409)
  assert.equal((await (await call('portal/me',{},key)).json()).client.assistant.metaAssigned,true)
  db.prepare('UPDATE accounts SET phone=NULL WHERE email=?').run(fixture.email)
+ const number='919876543210'
+ assert.equal((await call('portal/qr',{action:'phone',number:'12'},key)).status,400)
+ const pending=await (await call('portal/qr',{action:'phone',number},key)).json()
+ assert.equal(pending.state,'phone')
+ assert.ok(!JSON.stringify(pending).includes(number))
+ const phoneSlot=(await (await runner('poll')).json()).slots[0]
+ assert.equal(phoneSlot.number,number)
+ await runner('state',{slot:phoneSlot.slot,state:'code',code:'ABCD1234'})
+ assert.equal((await qr('status')).code,'ABCD1234')
+ const separate=(await call('portal/login',fixture)).headers.get('set-cookie').split(';')[0]
+ assert.equal((await qr('status',separate)).code,null)
+ await qr('remove')
  assert.equal((await qr('start')).state,'starting')
  const {slot}=(await (await runner('poll')).json()).slots[0]
  const image='data:image/png;base64,AAAA'

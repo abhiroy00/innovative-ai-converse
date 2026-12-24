@@ -33,3 +33,7 @@
 .preview .chatlabel{padding:6px 10px;margin:0 auto 20px;border-radius:20px;font-size:10px;font-weight:700;color:#52695f;letter-spacing:.08em}
 #portal .activation{background:#dff6e9}
 @media(max-width:670px){#portal{padding:18px 12px 52px}.overview{padding:18px}.overview div+div{padding-left:0;border:none}#journey{grid-template-columns:1fr 1fr}#journey a{font-size:12px;gap:5px}#portal header{gap:12px;flex-wrap:wrap}#portal .actions{flex-wrap:wrap}#portal .filters{flex-wrap:wrap}#portal #try input{min-width:0}#portal .card{padding:16px}}
+
+#linkCard>div:last-child,#numberForm{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+#numberForm{margin-top:12px;align-items:end}#numberForm label{margin:0;flex:1;min-width:180px}#numberForm small{width:100%}
+#pairDigits{display:block;font:700 clamp(24px,5vw,38px) monospace;letter-spacing:.09em;color:#075944;padding:14px;background:#eaf9ef;border-radius:12px;width:fit-content}

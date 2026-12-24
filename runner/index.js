@@ -32,12 +32,20 @@ async function open(row){
   if(!alive())return
   if(u.qr){
    if(item.device){call('lost',{slot}).catch(()=>{});return}
+   if(row.number){
+    if(item.requesting)return
+    item.requesting=true
+    sock.requestPairingCode(row.number).then(code=>{
+     if(alive()&&!item.connected){item.code=code;publish(slot,item)}
+    }).catch(()=>{if(alive())call('state',{slot,state:'failed'}).catch(()=>{})})
+    return
+   }
    item.raw=u.qr
    item.image=null
    QR.toDataURL(u.qr,{scale:5,margin:4}).then(image=>{if(alive()&&item.raw===u.qr){item.image=image;item.last=0;publish(slot,item)}}).catch(()=>{})
   }
   if(u.connection==='open'){
-   item.image=item.raw=null
+   item.code=item.image=item.raw=null
    item.device=digest(sock.user.id.split(':')[0].split('@')[0])
    item.connected=true
    publish(slot,item)
@@ -46,7 +54,8 @@ async function open(row){
    sessions.delete(slot)
    const reason=u.lastDisconnect?.error?.output?.statusCode
    if([DisconnectReason.loggedOut,DisconnectReason.badSession,DisconnectReason.connectionReplaced].includes(reason))call('lost',{slot}).catch(()=>{})
-   else call('state',{slot,state:'reconnecting'}).catch(()=>{})
+   else if(reason!==DisconnectReason.restartRequired||item.device)call('state',{slot,state:'reconnecting'}).catch(()=>{})
+   else if(!item.device)call('state',{slot,state:'restart'}).catch(()=>{})
   }
  })
  sock.ev.on('messages.upsert',({type,messages})=>{
@@ -75,14 +84,17 @@ async function publish(slot,item){
    const {accepted}=await call('state',{slot,state:'connected',device:item.device})
    item.accepted=accepted
    if(!accepted)await call('lost',{slot})
+  }else if(item.code){
+   await call('state',{slot,state:'code',code:item.code})
+   item.last=Date.now()
   }else if(item.image){
    await call('state',{slot,state:'scan',image:item.image})
    item.last=Date.now()
   }
- }catch{}finally{item.publishing=false}
+ }catch{console.warn('Pairing status upload failed')}finally{item.publishing=false}
 }
 async function poll(){
- let delay=8500
+ let delay=4500
  try{
   const {slots}=await call('poll')
   const wanted=new Set(slots.map(r=>r.slot))
@@ -95,10 +107,13 @@ async function poll(){
   for(const row of slots){
    const item=sessions.get(row.slot)
    if(!row.device)delay=2300
-   if(!item){try{await open(row)}catch{sessions.delete(row.slot)}}
+   if(!item){
+    if(['failed','code'].includes(row.state))continue
+    try{await open(row)}catch{sessions.delete(row.slot);console.warn('Pairing socket could not open')}
+   }
    else{
     item.running=row.running
-    if(item.connected&&(!item.accepted||row.state!=='connected')||item.image&&Date.now()-item.last>10000)publish(row.slot,item)
+    if(item.connected&&(!item.accepted||row.state!=='connected')||item.code&&row.state==='phone'||item.image&&Date.now()-item.last>10000)publish(row.slot,item)
    }
   }
  }catch{console.warn('QR host will retry')}
