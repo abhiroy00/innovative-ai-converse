@@ -1,4 +1,5 @@
-﻿import {commerce} from './commerce.js'
+﻿import {analyse,matches} from './media.js'
+import {commerce} from './commerce.js'
 import {mask} from './common.js'
 import {notes,saveNotes} from './notes.js'
 export const sql=(db,q,...params)=>db.prepare(q).bind(...params)
@@ -31,9 +32,25 @@ export const event=(db,id,thread,kind,detail='')=>sql(db,'INSERT INTO sales_even
 export async function sales(env,c,d){
  const db=env.DB,id=c.id,t=d.thread,now=Date.now()
  const q=(s,...a)=>sql(db,s,id,...a)
+ if(d.action==='media'){
+  requireSales(c.active&&d.consent===true)
+  return analyse(env,id,d)
+ }
+ if(d.action==='enableMedia'){
+  requireSales(typeof d.enabled==='boolean'&&(!d.enabled||c.active&&d.consent===true&&env.AI))
+  await q('INSERT OR REPLACE INTO sales_media VALUES(?,?)',+d.enabled).run()
+  return {ok:true}
+ }
+ if(d.action==='search'){
+  requireSales(typeof d.text==='string'&&d.text.length<=250)
+  return {items:matches(await rows(q('SELECT * FROM sales_catalog WHERE account=? AND stock>0 LIMIT 500')),d.text)}
+ }
+ if(d.action==='pulse'){
+  return sql(db,"SELECT count(*) AS chats,max(last_in) AS last,sum(CASE WHEN follow>0 AND follow<=? THEN 1 ELSE 0 END) AS due FROM sales_contacts WHERE account=?",now,id).first()
+ }
  if(d.action==='board'){
   const since=now-86400000
-  const [contacts,gaps,quotes,slots,catalog,summary,backup,totals]=await Promise.all([
+  const [contacts,gaps,quotes,slots,catalog,summary,backup,totals,media]=await Promise.all([
    rows(q('SELECT * FROM sales_contacts WHERE account=? ORDER BY updated DESC LIMIT 300')),
    rows(q('SELECT * FROM sales_gaps WHERE account=? ORDER BY hits DESC LIMIT 50')),
    rows(q('SELECT * FROM sales_quotes WHERE account=? ORDER BY at DESC LIMIT 300')),
@@ -41,9 +58,9 @@ export async function sales(env,c,d){
    rows(q('SELECT * FROM sales_catalog WHERE account=? ORDER BY title LIMIT 500')),
    q("SELECT count(distinct thread) as chats,sum(state='sent') as sent,sum(state in ('unknown','failed')) as errors FROM messages WHERE account=? AND at>=?",since).first(),
    q('SELECT version FROM sales_backups WHERE account=?').first(),
-   sql(db,"SELECT count(*) as quotes,coalesce(sum(paid),0) AS collected,coalesce(sum(CASE WHEN status IN ('Approved','Partial','Awaiting') AND expires>? THEN amount-paid ELSE 0 END),0) AS open FROM sales_quotes WHERE account=?",now,id).first()
+   sql(db,"SELECT count(*) as quotes,coalesce(sum(paid),0) AS collected,coalesce(sum(CASE WHEN status IN ('Approved','Partial','Awaiting') AND expires>? THEN amount-paid ELSE 0 END),0) AS open FROM sales_quotes WHERE account=?",now,id).first(),q('SELECT enabled FROM sales_media WHERE account=?').first()
   ])
-  return {contacts,gaps,quotes,slots,catalog,summary,totals,backup:!!backup,business:c.name,active:c.active}
+  return {media:!!media?.enabled,contacts,gaps,quotes,slots,catalog,summary,totals,backup:!!backup,business:c.name,active:c.active}
  }
  if(d.action==='faq'||d.action==='undo'){
   const original=await notes(db,id)
@@ -51,6 +68,8 @@ export async function sales(env,c,d){
   if(d.action==='faq'){
    requireSales(await q('SELECT 1 FROM sales_gaps WHERE account=? AND topic=?',d.topic).first())
    requireSales([d.keywords,d.answer].every(s=>typeof s==='string'&&s.trim()&&!/[|\r\n]/.test(s))&&d.answer.length<=600&&d.keywords.length<=120)
+   const prefix=d.keywords.trim().toLowerCase()
+   requireSales(![original.body,c.faq||''].some(doc=>doc.split('\n').some(line=>line.split('|')[0].trim().toLowerCase()===prefix)),'This topic already exists. Update its existing answer instead.')
    body=(original.body+'\n'+d.keywords.trim()+' | '+d.answer.trim()).trim()
   }else{
    const old=await q('SELECT body FROM sales_backups WHERE account=? AND version=?',original.version).first()
@@ -69,7 +88,7 @@ export async function sales(env,c,d){
  if(d.action==='catalog'){
   requireSales(Array.isArray(d.items)&&d.items.length>0&&d.items.length<=100)
   const statements=d.items.map(x=>{
-   requireSales(/^[a-z0-9_-]{1,32}$/i.test(x.sku)&&typeof x.title==='string'&&x.title.trim()&&x.title.length<=100&&typeof x.keywords==='string'&&x.keywords.length<=200&&Number.isSafeInteger(x.price)&&x.price>0&&x.price<=1e9&&Number.isSafeInteger(x.stock)&&x.stock>=0)
+   requireSales(typeof x?.sku==='string'&&/^[a-z0-9_-]{1,32}$/i.test(x.sku)&&typeof x.title==='string'&&x.title.trim()&&x.title.length<=100&&typeof x.keywords==='string'&&x.keywords.length<=200&&Number.isSafeInteger(x.price)&&x.price>0&&x.price<=1e9&&Number.isSafeInteger(x.stock)&&x.stock>=0)
    return q('INSERT OR REPLACE INTO sales_catalog VALUES(?,?,?,?,?,?)',x.sku,x.title.trim(),x.price,x.stock,x.keywords)
   })
   await db.batch(statements)
@@ -86,7 +105,7 @@ export async function sales(env,c,d){
   requireSales(typeof d.memory==='string'&&d.memory.length<=500)
   fields.memory=mask(d.memory.trim());fields.memory_at=now
   break
- case 'claim':fields.paused=1;fields.follow=0;break
+ case 'claim':fields.paused=1;fields.follow=0;fields.consent=0;break
  case 'resume':requireSales(!contact.optout,'Customer opted out.');fields.paused=0;break
  case 'stage':
   requireSales(['New','Qualified','Proposal','Won','Lost'].includes(d.stage))
@@ -101,6 +120,6 @@ export async function sales(env,c,d){
  }
  const updated=await sql(db,'UPDATE sales_contacts SET '+Object.keys(fields).map(k=>k+'=?').join(',')+',revision=revision+1,updated=? WHERE account=? AND thread=? AND revision=? RETURNING revision',...Object.values(fields),now,id,t,d.revision).first()
  requireSales(updated,'Conversation changed. Refresh first.')
- await event(db,id,t,d.action,d.stage||'').run()
+ await event(db,id,t,d.action,d.action==='stage'?d.stage:'').run()
  return {ok:true}
 }

@@ -1,3 +1,4 @@
+import {inbound} from './media.js'
 import {receive,gap,stillOpen} from './sales.js'
 import {hash,same,random,mask,plans} from './common.js'
 import {compose} from './assistant.js'
@@ -37,11 +38,12 @@ export async function relay(e,token,d){
   await sql(e,'DELETE FROM qr_links WHERE expires>0 AND expires<?',now).run()
   await sql(e,'DELETE FROM qr_links WHERE slot IN (SELECT q.slot'+join+'WHERE NOT ('+live+'))',now).run()
   if(Math.floor(now/60000)!==Math.floor(host.seen/60000))await sql(e,"UPDATE messages SET state='unknown' WHERE thread LIKE 'qr_%' AND state='pending' AND at<?",now-180000).run()
-  const rows=await sql(e,"SELECT q.slot,q.device,q.state,q.account,b.running,CASE WHEN q.state='phone' THEN q.image END AS number"+join+'LEFT JOIN assistants b ON b.account=a.id WHERE '+live,now).all()
+  const rows=await sql(e,"SELECT (SELECT enabled FROM sales_media WHERE account=q.account) as media,q.slot,q.device,q.state,q.account,b.running,CASE WHEN q.state='phone' THEN q.image END AS number"+join+'LEFT JOIN assistants b ON b.account=a.id WHERE '+live,now).all()
   return {slots:rows.results}
  }
  const slot=d.slot
  if(!/^[a-f0-9]{64}$/.test(slot))return {}
+ if(d.action==='media')return inbound(e,slot,d)
  if(d.action==='lost'){
   await e.DB.batch([sql(e,'UPDATE assistants SET running=0,revision=revision+1 WHERE account=(SELECT account FROM qr_links WHERE slot=?)',slot),sql(e,'DELETE FROM qr_links WHERE slot=?',slot)])
   return {}
@@ -66,7 +68,7 @@ export async function relay(e,token,d){
  if(d.action==='authorize'){
   const grant=await sql(e,'DELETE FROM sales_grants WHERE message=? AND expires>? RETURNING revision',mid,now).first()
   if(!grant)return {}
-  const ok=await sql(e,"SELECT 1"+join+"JOIN assistants b ON b.account=a.id JOIN messages m ON m.account=a.id JOIN sales_contacts x ON x.account=a.id AND x.thread=m.thread WHERE q.slot=? AND q.state='connected' AND b.running=1 AND m.id=? AND m.state='pending' AND x.revision=? AND x.paused=0 AND x.optout=0 AND "+live,slot,mid,grant.revision,now).first()
+  const ok=await sql(e,"SELECT 1"+join+"JOIN assistants b ON b.account=a.id JOIN messages m ON m.account=a.id JOIN sales_contacts x ON x.account=a.id AND x.thread=m.thread WHERE q.slot=? AND q.state='connected' AND b.running=1 AND m.id=? AND m.state='pending' AND x.revision=? AND x.paused=0 AND x.optout=0 AND NOT EXISTS(SELECT 1 FROM leads WHERE id=m.thread AND json_extract(record,'$.paused')=1) AND "+live,slot,mid,grant.revision,now).first()
   if(!ok)await sql(e,"UPDATE messages SET state='paused' WHERE id=? AND state='pending'",mid).run()
   return {allowed:!!ok}
  }

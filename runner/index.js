@@ -1,4 +1,4 @@
-import {makeWASocket,useMultiFileAuthState,DisconnectReason,Browsers} from '@whiskeysockets/baileys'
+import {downloadMediaMessage,makeWASocket,useMultiFileAuthState,DisconnectReason,Browsers} from '@whiskeysockets/baileys'
 import {createHmac} from 'node:crypto'
 import {readFileSync,readdirSync,rmSync} from 'node:fs'
 import {join,resolve,dirname} from 'node:path'
@@ -14,13 +14,13 @@ const logger=pino({level:'silent'})
 const sessions=new Map(),pending=new Map()
 const path=slot=>{if(!/^[a-f0-9]{64}$/.test(slot))throw Error();const target=resolve(dir,slot);if(dirname(target)!==dir)throw Error();return target}
 async function call(action,body={}){
- const r=await fetch('https://innovative-ai-converse.pages.dev/api/runner',{method:'POST',redirect:'error',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({action,...body}),signal:AbortSignal.timeout(action==='reply'?35000:9000)})
+ const r=await fetch('https://innovative-ai-converse.pages.dev/api/runner',{method:'POST',redirect:'error',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({action,...body}),signal:AbortSignal.timeout(['media','reply'].includes(action)?35000:9000)})
  if(!r.ok)throw Error('Cloud unavailable')
  return r.json()
 }
 async function open(row){
  const {slot}=row
- const item={running:row.running,device:row.device}
+ const item={media:row.media,running:row.running,device:row.device}
  sessions.set(slot,item)
  const alive=()=>sessions.get(slot)===item
  const {state,saveCreds}=await useMultiFileAuthState(path(slot))
@@ -62,10 +62,23 @@ async function open(row){
   if(type!=='notify'||!alive()||!item.running||!item.accepted)return
   for(const m of messages){
    const jid=m.key.remoteJid,body=m.message?.conversation||m.message?.extendedTextMessage?.text
-   if(m.key.fromMe||!m.key.id||!/^\d+@(s\.whatsapp\.net|lid)$/.test(jid)||!body?.trim()||!(Number(m.messageTimestamp)>=since)||Date.now()/1000-Number(m.messageTimestamp)>120)continue
+   const media=item.media&&(m.message?.audioMessage||m.message?.imageMessage)
+   if(m.key.fromMe||!m.key.id||!/^\d+@(s\.whatsapp\.net|lid)$/.test(jid)||(!body?.trim()&&!media)||!(Number(m.messageTimestamp)>=since)||Date.now()/1000-Number(m.messageTimestamp)>120)continue
    const thread=digest(slot+'|'+jid),mid=digest(thread+'|'+m.key.id)
    const task=(pending.get(thread)||Promise.resolve()).then(async()=>{
     if(!alive()||!item.running)return
+    if(media){
+     if(!item.media||!(Number(media.fileLength)>0&&Number(media.fileLength)<=1048576))return
+     const stream=await downloadMediaMessage(m,'stream',{})
+     const parts=[];let size=0
+     for await(const part of stream){
+      size+=part.length
+      if(size>1048576)return
+      parts.push(part)
+     }
+     await call('media',{slot,thread,mid,kind:m.message.audioMessage?'audio':'image',data:Buffer.concat(parts).toString('base64')})
+     return
+    }
     const {reply}=await call('reply',{slot,thread,mid,text:mask(body),preflight:true})
     if(!reply||!(await call('authorize',{slot,mid})).allowed)return
     let sent=false
@@ -112,6 +125,7 @@ async function poll(){
     try{await open(row)}catch{sessions.delete(row.slot);console.warn('Pairing socket could not open')}
    }
    else{
+    item.media=row.media
     item.running=row.running
     if(item.connected&&(!item.accepted||row.state!=='connected')||item.code&&row.state==='phone'||item.image&&Date.now()-item.last>10000)publish(row.slot,item)
    }

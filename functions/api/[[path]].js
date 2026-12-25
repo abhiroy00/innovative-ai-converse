@@ -23,18 +23,18 @@ export async function onRequest(ctx){
  if(route==='runner'&&request.method==='POST'){
   try{
    const token=request.headers.get('Authorization')?.match(/^Bearer ([a-f0-9]{64})$/)?.[1]
-   if(!token||Number(request.headers.get('Content-Length'))>60000)return bad('Forbidden',403)
+   if(!token||Number(request.headers.get('Content-Length'))>1450000)return bad('Forbidden',403)
    const body=await request.text()
-   if(body.length>60000)return bad('Too large',413)
+   if(body.length>1450000)return bad('Too large',413)
    const result=await relay(env,token,JSON.parse(body))
    return result?json(result):bad('Forbidden',403)
   }catch{return bad('Runner unavailable',503)}
  }
  if(request.method!=='POST'||request.headers.get('Origin')!==url.origin||request.headers.get('X-Local')!=='1')return bad('Forbidden',403)
- if(!request.body||Number(request.headers.get('Content-Length'))>50000)return bad('Invalid payload')
+ if(!request.body||Number(request.headers.get('Content-Length'))>(route==='portal/sales'?1450000:50000))return bad('Invalid payload')
  try{
   const raw=await request.text()
-  if(raw.length>40000)return bad('Request too large',413)
+  if(raw.length>(route==='portal/sales'?1450000:40000))return bad('Request too large',413)
   const d=JSON.parse(raw),db=env.DB
   const sql=(q,...args)=>db.prepare(q).bind(...args)
   const rows=async(q,...args)=>(await sql(q,...args).all()).results

@@ -80,3 +80,33 @@ test('20 synthetic intent examples',()=>{
  const examples=[['quote','quotation please','Need proposal','estimate','कोटेशन'],['meeting','appointment','book a call','Schedule demo','मीटिंग'],['pay now','upi link','advance payment','payment karna hai','payment link'],['Ha','Nahi chahiye','Thanks','Open today?','Delivery time']]
  examples.forEach((items,i)=>items.forEach(s=>assert.equal(intent(s),['Quote','Meeting','Payment',''][i])))
 })
+
+test('media requires opt-in, only reviews media once and excludes unavailable products',async t=>{
+ const {call,env,db}=setup(t)
+ const {inbound}=await import('./cloud/media.js')
+ let n=0
+ env.AI={run:async(name)=>{n++;return name.includes('whisper')?{text:'15 blue chairs'}:{response:'blue chair'}}}
+ const audio={kind:'audio',data:Buffer.from('OggS'+'x'.repeat(24)).toString('base64'),thread:'f'.repeat(64),mid:'c'.repeat(64)}
+ await assert.rejects(call('media',audio))
+ const audioResult=await call('media',{...audio,consent:true})
+ assert.equal(audioResult.check,true)
+ const image={kind:'image',consent:true,data:Buffer.from([255,216,255,...new Array(24).fill(0)]).toString('base64')}
+ await assert.rejects(call('media',image))
+ env.SALES_VISION_ENABLED='yes'
+ const item={title:'Blue chair',price:100,keywords:'blue chair',stock:1,sku:'chair'}
+ await call('catalog',{items:[item,{...item,sku:'sold',stock:0}]})
+ await call('catalog',{items:[{...item,sku:'private'}]},'a','other')
+ assert.deepEqual((await call('media',image)).items.map(r=>r.sku),['chair'])
+ db.prepare("INSERT INTO accounts(id,name,email,hash,enabled,renew,created) VALUES('shop','Test','shop@example.test','unused',1,?,1)").run(Date.now()+86400000)
+ db.exec("INSERT INTO assistants(account,running,updated) VALUES('shop',1,1);INSERT INTO qr_links(account,slot,state) VALUES('shop','session','connected')")
+ await inbound(env,'session',audio)
+ assert.equal(n,2)
+ await call('enableMedia',{enabled:true,consent:true})
+ await inbound(env,'session',audio)
+ await inbound(env,'session',audio)
+ assert.equal(n,3)
+ const row=(await call('board')).contacts[0]
+ assert.match(row.latest,/Voice draft/)
+ assert.equal(db.prepare('SELECT count(*) n FROM messages').get().n,0)
+})
+

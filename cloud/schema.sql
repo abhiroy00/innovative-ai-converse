@@ -33,3 +33,5 @@ CREATE TABLE IF NOT EXISTS sales_grants(message TEXT PRIMARY KEY,revision INTEGE
 
 CREATE UNIQUE INDEX IF NOT EXISTS sales_open ON sales_quotes(account,thread) WHERE status IN ('Draft','Approved','Creating','Awaiting','Partial');
 CREATE TABLE IF NOT EXISTS sales_collections(account TEXT,quote TEXT,total INTEGER,at INTEGER,PRIMARY KEY(account,quote,total));
+CREATE TABLE IF NOT EXISTS sales_media(account TEXT PRIMARY KEY,enabled INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS sales_inbound(account TEXT,mid TEXT,at INTEGER,PRIMARY KEY(account,mid));
