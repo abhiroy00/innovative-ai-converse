@@ -316,3 +316,30 @@ test('different follow-ups trigger a focused rewrite instead of repeating a pitc
  const facts=await compose({}, {...c,faq:'hours | 9 to 5'},'','hours again',false,[{role:'assistant',content:'9 to 5'}])
  assert.equal(facts.answer,'9 to 5')
 })
+test('short pricing questions follow the latest item and explicit switches win',async()=>{
+ const c={id:'t',faq:'website price | Website ₹20,000\napp price | App ₹40,000',previewNotes:''}
+ const history=[{role:'user',content:'website chahiye'},{role:'assistant',content:'Kitne pages?'}]
+ const ask=async text=>(await compose({},c,'',text,false,history)).answer
+ assert.equal(await ask('aur price?'),'Website ₹20,000')
+ assert.equal(await ask('app price?'),'App ₹40,000')
+ history.push({role:'user',content:'actually app chahiye'},{role:'assistant',content:'Android?'})
+ assert.equal(await ask('aur cost?'),'App ₹40,000')
+})
+test('closing turns, repeated questions and unverified quotes',async()=>{
+ const c={id:'t',faq:'website price | Website ₹20,000',previewNotes:''}
+ let calls=0
+ const env={DB:{prepare:()=>({bind:()=>({first:()=>({n:1})})})},AI:{run:async()=>({response:++calls===1?'Sure. Kitne pages chahiye?':'₹50,000 in 5 days'})}}
+ const history=[{role:'assistant',content:'Bilkul. Kitne pages chahiye?'}]
+ const ask=async text=>(await compose(env,c,'Friendly',text,false,history)).answer
+ assert.equal(await ask('thank you'),'You’re welcome!')
+ assert.equal(await ask('good night'),'Good night 🌙')
+ assert.equal(calls,0)
+ assert.equal(await ask('website price?'),'Website ₹20,000')
+ assert.equal(calls,2)
+})
+import {ungrounded} from './cloud/turn.js'
+test('price, currency and time units must match the supplied facts',()=>{
+ const facts='₹20,000, delivery 5 days'
+ assert.equal(ungrounded('INR 20000 in 5 din',facts),false)
+ for(const text of ['$20000','₹5','5 hours','5% discount','₹20 lakh'])assert.equal(ungrounded(text,facts),true)
+})

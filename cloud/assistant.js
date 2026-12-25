@@ -1,3 +1,4 @@
+import {turn,ungrounded} from './turn.js'
 import {review} from './replies.js'
 import {notes,retrieve} from './notes.js'
 import {status as qrStatus} from './qr.js'
@@ -22,26 +23,33 @@ export async function writeProfile(env,id,prompt,run){
 }
 export async function compose(env,c,persona,text,preview=false,history=[]){
  const msg=text.trim().toLowerCase().replace(/[.!?,…]+$/u,'').trim()
- const check=review(text,history)
+ const state=turn(text,history)
+ if(state.quick)return {answer:state.quick,ai:false}
+ const check=review(text,history,state)
  const prior=history.at(-1)?.content||''
  const hinglish=/^(?:ha+|haa+n|han|haan+|ji|hn|हां|हाँ)(?: ji)?$/u.test(msg)
  if(!check.past.includes('ji bataiye')&&history.length<=1&&(hinglish||/^(yes|yeah|yep)$/.test(msg))&&(!prior||/\b(?:ya|or)\b|AI assistant|\?.*\?/i.test(prior))){
   return {answer:/[\u0900-\u097f]/.test(msg)?'जी, बताइए।':hinglish?'Ji, bataiye.':'Sure, what did you have in mind?',ai:false}
  }
+ const previous=state.follow?state.users:[]
  const approved=faq(c.faq,text)
+ const relevant=retrieve(c.faq.split('\n').filter(line=>line.includes('|')).join('\n'),text,previous)
  let body=c.previewNotes
  if(body===undefined){
   try{body=(await notes(env.DB,c.id)).body}catch{body=''}
  }
- const knowledge=retrieve(body,text)
+ const knowledge=retrieve(body,text,previous)
  const unknown=approved.startsWith('Could you share')
- const fallback=check.fallback(unknown?knowledge.direct:approved)
+ const fact=state.follow&&relevant.direct?relevant.direct:unknown?(relevant.direct||knowledge.direct):approved
+ const fallback=check.fallback(fact)
  if(!persona||!env.AI)return {answer:fallback,ai:false}
  try{
   if(preview&&!await allow(env.DB,'preview:'+c.id,8,60000))return {answer:fallback,ai:false}
   if(!await allow(env.DB,'ai',120,86400000))return {answer:fallback,ai:false}
-  const facts=unknown?c.faq.slice(0,850):approved.slice(0,850)
+  const facts=(fact||relevant.context||c.faq).slice(0,850)
+  const evidence=[relevant.direct||(!unknown?approved:''),knowledge.direct,persona].join(' ')
   const system=[
+   state.hints,
    'Continue this exact chat. Read the newest message as a response to the previous turn. Address the new detail, correction or objection first. Never recycle a previous reply, re-ask an answered question or give the same sales pitch. If the person is just chatting, respond casually without selling. For acknowledgements keep it brief. A question is optional. If they complain about repetition, acknowledge the missed point and answer it directly.',
    'You are the AI WhatsApp assistant for '+c.name+'. Reply to the latest customer, in a natural chat style. Never impersonate a human or claim to be the owner. Identify yourself as an AI assistant if asked.',
    'Follow the business style below for voice, language, greeting, formality, length and emoji preference. If unspecified mirror the customer language including Roman Hinglish. Give only the reply, 1-3 sentences. No headings or role labels.',
@@ -58,11 +66,11 @@ export async function compose(env,c,persona,text,preview=false,history=[]){
   for(let attempt=0;attempt<2;attempt++){
    if(attempt){
     if(!await allow(env.DB,'ai',120,86400000))break
-    messages[0]={role:'system',content:system+'\nRewrite from scratch. Your last draft repeated an earlier answer or was too generic. Use the user’s actual topic and what changed. Give one concrete helpful detail or one specific missing question. Do not mention the rewrite.'}
+    messages[0]={role:'system',content:system+'\nRewrite from scratch. Avoid repeated answers, generic filler and unsupported prices or timelines. Use the user’s actual topic and what changed. Give one concrete helpful detail or one specific missing question. Do not mention the rewrite.'}
    }
    const r=await env.AI.run('@cf/meta/llama-3.1-8b-instruct-fast',{messages,temperature:attempt?0.6:0.35,max_tokens:140})
    const answer=String(r.response||'').trim().replace(/^\[AI assistant\]\s*/i,'').trim().slice(0,800)
-   if(!check.reject(answer))return {answer,ai:true}
+   if(!check.reject(answer)&&!ungrounded(answer,evidence))return {answer,ai:true}
   }
  }catch{}
  return {answer:fallback,ai:false}
