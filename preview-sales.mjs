@@ -12,7 +12,7 @@ const now=Date.now(),env={DB,LOCAL_PREVIEW:true},client={id:'sandbox',name:'Stud
 db.prepare("INSERT INTO accounts(id,email,name,hash,created,plan,enabled,renew) VALUES('sandbox','demo@example.test','Studio preview','unused',?,'Growth',1,?)").run(now,now+86400000)
 const cookie=crypto.randomUUID()
 db.prepare("INSERT INTO sessions VALUES(?,'sandbox',?)").run(await hash(cookie),now+86400000)
-const sample=['Restaurant website ka quote bhej do. Budget 40k hai.', 'Demo tomorrow afternoon?', 'How much does delivery cost?', 'Can I speak to a human?', 'Payment link please', 'EMI available hai?']
+const sample=['Restaurant website ka quote bhej do. Budget 40k hai.', 'Demo tomorrow afternoon?', 'How much does delivery cost?', 'Can I speak to a human?', 'Payment link please', 'EMI available hai?', 'Please stop messaging me.']
 for(const [i,text] of sample.entries()){
  const thread='qr_'+await hash('example'+i),at=now-i*1500000
  await receive(DB,client.id,thread,text,at)

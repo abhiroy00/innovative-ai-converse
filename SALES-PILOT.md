@@ -44,3 +44,9 @@ Keep QR_TEST_MODE unset for normal use. Unofficial QR pairing, phone code genera
 
 Incoming Meta requests such as STOP and HUMAN are processed before the reply quota check. Opt-outs block resume. Human requests pause the conversation until staff choose to resume. Reminder drafts never trigger outbound WhatsApp delivery. Outside the 24-hour service window, any future initiated messages require the appropriate approved template and permissions. Review consent, customer support coverage, message quality and account status before expanding.
 
+
+## Account Safety Center
+
+Open http://127.0.0.1:3077/sales#safety while the development preview runs. The demo shows sample data, one pending human request and one opted-out buyer. Use Paused chats and Opted out to inspect the inbox. Opted-out buyers cannot be resumed. The workspace pause control appears only when automatic replies have been requested. It does not unlink devices or recall messages already sent.
+
+Connection labels reflect saved settings, not Meta account quality or a guaranteed delivery status. Counts cover the current workspace. The help queue shows up to 20 oldest requests. Inbox filters cover the latest 300 contacts. Refresh for current values.

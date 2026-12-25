@@ -53,3 +53,12 @@
  #sales #filter{font-size:16px}
  #sales .intro{gap:12px}
 }
+#sales #safetyCenter .cols{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)}
+#sales .safetyHead,.safetyLine{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+#sales .safetyHead{border:1px solid #b7d7c8;border-radius:18px;padding:22px;background:#eaf6ee;margin:0 0 18px}
+#sales .safetyHead small{font-weight:700;letter-spacing:.1em;color:#086751}
+#sales .safetyHead h2{margin:5px 0}
+#sales .safetyHead p{margin:0;max-width:65ch}
+.safetyLine{padding:10px 0;border-bottom:1px solid #e2ebe6}
+#sales [data-action="pauseAll"]{background:#923b24;color:white}
+@media(max-width:750px){#sales #safetyCenter .cols{grid-template-columns:100%}#sales .safetyHead{padding:16px}}

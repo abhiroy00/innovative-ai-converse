@@ -1,4 +1,5 @@
-﻿import {analyse,matches} from './media.js'
+﻿import {profile} from './assistant.js'
+import {analyse,matches} from './media.js'
 import {commerce} from './commerce.js'
 import {mask} from './common.js'
 import {notes,saveNotes} from './notes.js'
@@ -18,7 +19,7 @@ export function intent(text){
 }
 export async function receive(db,id,thread,text,now){
  const reason=intent(text),stop=+(reason==='Opted out'),manual=+(stop||reason==='Human requested')
- return sql(db,"INSERT INTO sales_contacts(account,thread,updated,last_in,latest,reason,paused,optout) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(account,thread) DO UPDATE SET last_in=excluded.last_in,updated=excluded.updated,latest=excluded.latest,follow=0,reason=CASE WHEN excluded.reason='' THEN reason ELSE excluded.reason END,paused=max(paused,excluded.paused),optout=max(optout,excluded.optout),consent=CASE WHEN excluded.optout THEN 0 ELSE consent END,revision=revision+1 RETURNING *",id,thread,now,now,mask(text),reason,manual,stop).first()
+ return sql(db,"INSERT INTO sales_contacts(account,thread,updated,last_in,latest,reason,paused,optout) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(account,thread) DO UPDATE SET last_in=excluded.last_in,updated=excluded.updated,latest=excluded.latest,follow=0,reason=CASE WHEN optout OR excluded.optout THEN 'Opted out' WHEN paused AND reason='Human requested' THEN reason WHEN excluded.reason='' THEN reason ELSE excluded.reason END,paused=max(paused,excluded.paused),optout=max(optout,excluded.optout),consent=CASE WHEN excluded.optout THEN 0 ELSE consent END,revision=revision+1 RETURNING *",id,thread,now,now,mask(text),reason,manual,stop).first()
 }
 export async function stillOpen(db,id,thread,rev){
  return !!await sql(db,'SELECT 1 FROM sales_contacts WHERE account=? AND thread=? AND revision=? AND paused=0 AND optout=0',id,thread,rev).first()
@@ -32,6 +33,22 @@ export const event=(db,id,thread,kind,detail='')=>sql(db,'INSERT INTO sales_even
 export async function sales(env,c,d){
  const db=env.DB,id=c.id,t=d.thread,now=Date.now()
  const q=(s,...a)=>sql(db,s,id,...a)
+ if(d.action==='pauseAll'){
+  requireSales(d.confirm===true,'Confirm the pause first.')
+  await db.batch([q("UPDATE assistants SET running=0,revision=revision+1,updated=unixepoch()*1000 WHERE account=?"),event(db,id,'','Paused workspace')])
+  return {ok:true}
+ }
+ if(d.action==='safety'){
+  const [a,counts,failures,queue,media]=await Promise.all([
+   profile(env,c,null),
+   q("SELECT count(*) AS total,count(CASE WHEN optout=1 THEN 1 END) AS stopped,count(CASE WHEN paused=1 AND optout=0 THEN 1 END) AS manual,count(CASE WHEN paused=1 AND optout=0 AND reason='Human requested' THEN 1 END) AS waiting,count(CASE WHEN follow>0 THEN 1 END) AS reminders FROM sales_contacts WHERE account=?").first(),
+   q("SELECT count(*) AS issues FROM messages WHERE account=? AND at>? AND state IN ('failed','unknown')",now-86400000).first(),
+   rows(q("SELECT thread,last_in FROM sales_contacts WHERE account=? AND optout=0 AND paused=1 AND reason='Human requested' ORDER BY last_in LIMIT 20")),
+   q('SELECT enabled FROM sales_media WHERE account=?').first()
+  ])
+  const mode=a.qr.state==='blocked'?'blocked':a.qr.state!=='idle'?'unofficial':a.linked?'meta':a.canLink?'ready':'setup'
+  return {mode,auto:a.running,requested:a.requested,qrTest:a.qrTest,media:a.qrTest&&!!media?.enabled,counts,queue,issues:failures.issues,checked:now,quotaReached:c.used>=c.limit}
+ }
  if(d.action==='media'){
   requireSales(c.active&&d.consent===true)
   return analyse(env,id,d)
@@ -107,10 +124,10 @@ export async function sales(env,c,d){
   fields.memory=mask(d.memory.trim());fields.memory_at=now
   break
  case 'claim':fields.paused=1;fields.follow=0;fields.consent=0;break
- case 'resume':requireSales(!contact.optout,'Customer opted out.');fields.paused=0;break
+ case 'resume':requireSales(!contact.optout,'Customer opted out.');fields.paused=0;if(contact.reason==='Human requested')fields.reason='';break
  case 'stage':
   requireSales(['New','Qualified','Proposal','Won','Lost'].includes(d.stage))
-  fields.stage=d.stage;fields.reason=''
+  fields.stage=d.stage;if(!contact.optout&&contact.reason!=='Human requested')fields.reason=''
   if(['Won','Lost'].includes(d.stage))fields.follow=0
   break
  case 'follow':

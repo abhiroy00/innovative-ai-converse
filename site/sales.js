@@ -27,12 +27,12 @@ async function api(action,d={}){
  return result
 }
 function list(){
- const records=data.contacts.filter(c=>(label(c.thread)+' '+c.latest+' '+c.memory+' '+c.reason).toLowerCase().includes(filter.toLowerCase())&&(!statusFilter||({hot:hot(c),paused:c.paused,due:due(c)})[statusFilter]))
+ const records=data.contacts.filter(c=>(label(c.thread)+' '+c.latest+' '+c.memory+' '+c.reason).toLowerCase().includes(filter.toLowerCase())&&(!statusFilter||({hot:hot(c),paused:c.paused&&!c.optout,stopped:c.optout,waiting:c.paused&&!c.optout&&c.reason==='Human requested',due:due(c)})[statusFilter]))
  $('list').innerHTML=records.map(c=>'<button type="button" class="thread '+(c.thread===selected?'selected':'')+'" data-action="open" data-key="'+esc(c.thread)+'"><strong>'+label(c.thread)+'</strong>'+tag(c.stage)+(c.reason?tag(c.reason,true):'')+(c.paused?tag('Paused'): '')+'<span class="excerpt">'+esc(c.latest)+'</span><small>'+date(c.last_in)+'</small></button>').join('')||empty('No matching chats.')
 }
 async function inbox(){
  const c=contact()
- const left=card('Buyer inbox','<input id="find" aria-label="Search conversations" placeholder="Search messages or notes" value="'+esc(filter)+'"><select id="filter" aria-label="Filter conversations"><option value="">All conversations</option><option value="hot">High intent</option><option value="paused">Paused</option><option value="due">Due today or earlier</option></select><div id="list"></div>')
+ const left=card('Buyer inbox','<input id="find" aria-label="Search conversations" placeholder="Search messages or notes" value="'+esc(filter)+'"><select id="filter" aria-label="Filter conversations"><option value="">All conversations</option><option value="hot">High intent</option><option value="paused">Paused</option><option value="stopped">Opted out</option><option value="waiting">Human requested</option><option value="due">Due today or earlier</option></select><div id="list"></div>')
  const right=c?card(label(selected),tag(c.stage)+(c.reason?tag(c.reason,true):'')+tag(c.optout?'Opted out':c.paused?'Manual handling':'No chat pause')+
  '<p class="bubble">'+esc(c.latest)+'</p>'+(c.optout?'<p class="warning">This buyer opted out. Do not contact them. Automatic replies are blocked.</p>':c.paused?'<p class="warning">AI replies are paused. A team member can respond in WhatsApp.</p>':'')+actions((c.optout?'':button(c.paused?'resume':'claim',c.paused?'Resume AI':'Take over chat','',true))+
  '<select id="stage" aria-label="Sales stage">'+['New','Qualified','Proposal','Won','Lost'].map(v=>'<option '+(v===c.stage?'selected':'')+'>'+v+'</option>').join('')+'</select>'+button('stage','Update stage'))+
@@ -115,6 +115,12 @@ async function render(){
  const tab=location.hash.slice(1)||'inbox'
  document.querySelectorAll('#tabs a').forEach(a=>a.classList.toggle('active',a.hash==='#'+tab))
  $('mobileTabs').value='#'+tab
+ if(tab==='safety'){
+  $('view').innerHTML=empty('Checking workspace settings…')
+  const safety=await api('safety')
+  if(location.hash==='#safety')$('view').innerHTML=safetyCenter(safety)
+  return
+ }
  const pages={tasks,quotes,calendar,media,review,report}
  if(!Object.hasOwn(pages,tab))return inbox()
  $('view').innerHTML=pages[tab]()
@@ -129,13 +135,33 @@ async function refresh(){
  $('mode').hidden=false
  $('mode').textContent=data.preview?'Practice workspace · Sample buyers only · No messages or payments leave this demo.':'Internal workspace · Follow-ups are reminders only. Customers can request a person or opt out.'
  $('workspace').textContent=data.business
- $('summary').textContent=(data.active?'Active':'Inactive')+' · Latest '+data.contacts.length+' chats · Updated '+date(Date.now())
+ $('summary').textContent=(data.active?'Plan active':'Plan inactive')+' · Latest '+data.contacts.length+' chats · Updated '+date(Date.now())
  $('metrics').innerHTML=metric('High intent',data.contacts.filter(hot).length)+metric('Due now',data.contacts.filter(due).length)+metric('FAQ gaps',data.gaps.length)
  await render()
 }
 async function handle(a,key){
  const c=contact()
+ if(a==='helpHistory'){
+  const r=await api('history',{thread:key})
+  const message=r.messages[0]
+  feedback(message?label(key)+' · '+date(message.at)+' · '+message.question:'No recorded messages for this buyer.')
+  return
+ }
+ if(a==='pauseAll'){
+  if(!confirm('Pause automatic replies for this entire workspace? Staff can continue manually.'))return
+  await api('pauseAll',{confirm:true})
+  await refresh()
+  feedback('Automatic replies paused. Messages already sent cannot be recalled.')
+  return
+ }
+ if(a==='safetyFilter'){
+  filter='';statusFilter=key
+  selected=data.contacts.find(x=>key==='stopped'?x.optout:x.paused&&!x.optout)?.thread||''
+  location.hash='inbox'
+  return
+ }
  if(a==='open'||a==='recent'){
+  filter='';statusFilter=''
   selected=key||selected
   if(!contact()&&key){selected=data.contacts[0]?.thread||'';throw Error('This chat is outside the latest 300 conversations.')}
   if(location.hash!=='#inbox')location.hash='inbox'
@@ -220,3 +246,33 @@ for(const link of document.querySelectorAll('#tabs a'))$('mobileTabs').add(new O
 $('mobileTabs').onchange=e=>{location.hash=e.target.value}
 window.onhashchange=()=>{feedback();render().catch(e=>feedback(e.message,true))}
 run(refresh)
+function safetyCenter(s){
+ const c=s.counts
+ const connections={
+  setup:['Meta setup pending','Ask the administrator to configure WhatsApp Business. You can test drafts before connecting.'],
+  ready:['Ready to connect','Open Assistant settings and choose Connect with Meta.'],
+  blocked:['Old Web session blocked','Log out the old device in WhatsApp under Linked devices. Remove the old connection in Assistant settings.'],
+  unofficial:['Unofficial test connection','Keep customer traffic off this connection. Switch to the official business setup before launch.'],
+  meta:['Meta connection configured','Verify delivery with an authorised test buyer. This checks saved settings only.']
+ }
+ const [title,detail]=connections[s.mode]
+ const line=(label,value,warn=false)=>'<div class="safetyLine"><span>'+esc(label)+'</span>'+tag(value,warn)+'</div>'
+ const mode=s.auto?'On':s.requested?'Enabled but unavailable':'Off'
+ const alerts=s.queue.map(x=>'<div class="safetyLine">'+(data.contacts.some(c=>c.thread===x.thread)?openChat(x.thread):button('helpHistory',label(x.thread)+' · View request',x.thread))+'<small>'+date(x.last_in)+'</small></div>').join('')
+ return '<section id="safetyCenter"><div class="safetyHead"><div><small>ACCOUNT SAFETY</small><h2>'+esc(title)+'</h2><p>'+esc(detail)+'</p></div><a class="btn" href="/portal">Assistant settings ↗</a></div>'+
+ '<div class="cols">'+card('Messaging controls',
+ line('Automatic replies',mode,s.requested&&!s.auto)+
+ line('Unofficial linking',s.qrTest?'Test mode':'Blocked',s.qrTest)+
+ line('Media review on QR',s.media?'Enabled':'Off',s.media)+
+ line('Automatic follow-ups','Off')+
+ line('Delivery issues · 24h',s.issues,!!s.issues)+
+ (s.requested?actions(button('pauseAll','Pause all auto-replies')):'')+
+ empty('Checked '+date(s.checked)+'. Refresh to check again. This is not a WhatsApp account rating.'))+
+ '<div>'+card('Customers asking for help',tag(c.waiting+' waiting',c.waiting>0)+
+ (alerts?'<p>AI is paused for these buyers. Reply in WhatsApp, then resume only after resolving the request.</p>'+alerts:empty('No pending human requests.'))+
+ (c.waiting>20?empty('Showing the oldest 20 requests.'):'')+
+ actions(button('safetyFilter','Paused chats · '+c.manual,'paused')+button('safetyFilter','Opted out · '+c.stopped,'stopped'))+(c.total>data.contacts.length?empty('Counts cover the whole workspace. Inbox filters show only the latest 300 chats.'):''))+
+ card('Before contacting a buyer',line('Internal reminders',c.reminders)+
+ '<p>Respect opt-outs. Never message someone who asked you to stop. Confirm permission before following up.</p><p>Outside the 24-hour customer service window, WhatsApp Business Platform requires an approved template.</p><a href="https://business.whatsapp.com/policy" target="_blank" rel="noopener noreferrer">WhatsApp messaging policy ↗</a>')+
+ '</div></div></section>'
+}
