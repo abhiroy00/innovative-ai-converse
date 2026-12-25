@@ -250,5 +250,9 @@ test('15 concurrent client logins respect plan limits and revocation',async t=>{
   assert.equal((await call('clients/reset-sessions',{id:plan,confirm:true},admin)).status,200)
   assert.equal((await call('portal/me',{},keys[0])).status,401)
   assert.ok((await login()).ok)
+  if(plan==='Starter'){
+   db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(await hash('legacy'),plan,Date.now()+60000)
+   assert.equal((await call('portal/me',{},'__Host-client=legacy')).status,401)
+  }
  }
 })

@@ -1,4 +1,5 @@
-﻿import {profile} from './assistant.js'
+﻿import {insights} from './insights.js'
+import {profile} from './assistant.js'
 import {analyse,matches} from './media.js'
 import {commerce} from './commerce.js'
 import {mask} from './common.js'
@@ -78,6 +79,7 @@ export async function sales(env,c,d){
    q('SELECT version FROM sales_backups WHERE account=?').first(),
    sql(db,"SELECT count(*) as quotes,coalesce(sum(paid),0) AS collected,coalesce(sum(CASE WHEN status IN ('Approved','Partial','Awaiting') AND expires>? THEN amount-paid ELSE 0 END),0) AS open FROM sales_quotes WHERE account=?",now,id).first(),q('SELECT enabled FROM sales_media WHERE account=?').first()
   ])
+  for(const c of contacts)c.priority=insights(c).score
   return {qrTest:env.QR_TEST_MODE==='yes',preview:env.LOCAL_PREVIEW===true,media:!!media?.enabled,contacts,gaps,quotes,slots,catalog,summary,totals,backup:!!backup,business:c.name,active:c.active}
  }
  if(d.action==='faq'||d.action==='undo'){
@@ -115,7 +117,11 @@ export async function sales(env,c,d){
  requireSales(typeof t==='string')
  const contact=await q('SELECT * FROM sales_contacts WHERE account=? AND thread=?',t).first()
  requireSales(contact,'Conversation unavailable.')
- if(d.action==='history')return {messages:await rows(q('SELECT question,answer,at,state FROM messages WHERE account=? AND thread=? ORDER BY at DESC LIMIT 20',t)),events:await rows(q('SELECT kind,at,detail FROM sales_events WHERE account=? AND thread=? ORDER BY at DESC LIMIT 12',t))}
+ if(d.action==='history'){
+  const messages=await rows(q('SELECT question,answer,at,state FROM messages WHERE account=? AND thread=? ORDER BY at DESC LIMIT 20',t))
+  const events=await rows(q('SELECT kind,at,detail FROM sales_events WHERE account=? AND thread=? ORDER BY at DESC LIMIT 12',t))
+  return {messages,events,insights:insights(contact,messages.filter(m=>m.at>now-30*86400000))}
+ }
  requireSales(contact.revision===d.revision,'The conversation changed. Refresh before updating.')
  const fields={}
  switch(d.action){

@@ -1,4 +1,5 @@
-﻿CREATE TABLE IF NOT EXISTS sales_contacts(
+﻿CREATE INDEX IF NOT EXISTS sessions_account_exp ON sessions(account,expires);
+CREATE TABLE IF NOT EXISTS sales_contacts(
  account TEXT NOT NULL, thread TEXT NOT NULL, updated INTEGER NOT NULL, last_in INTEGER NOT NULL,
  latest TEXT NOT NULL, reason TEXT DEFAULT '', stage TEXT DEFAULT 'New', paused INTEGER DEFAULT 0,
  optout INTEGER DEFAULT 0, consent INTEGER DEFAULT 0, follow INTEGER DEFAULT 0,

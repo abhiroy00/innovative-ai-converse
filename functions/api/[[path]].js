@@ -56,7 +56,7 @@ export async function onRequest(ctx){
   const guest=route.startsWith('portal/'),key=guest?'__Host-client':'__Host-owner'
   const token=(request.headers.get('Cookie')||'').split('; ').find(x=>x.startsWith(key+'='))?.split('=')[1]
   const sid=token?await hash(token):''
-  const auth=sid?await sql('SELECT account FROM sessions WHERE token=? AND expires>?',sid,Date.now()).first():null
+  const auth=sid?await sql("SELECT s.account FROM sessions s JOIN accounts a ON a.id=s.account WHERE s.token=? AND s.expires>? AND (s.account='admin' OR (SELECT count(*) FROM sessions n WHERE n.account=s.account AND (n.expires>s.expires OR (n.expires=s.expires AND n.token>s.token))) < CASE a.plan WHEN 'Growth' THEN ? WHEN 'Business' THEN ? ELSE ? END)",sid,Date.now(),sessionLimits.Growth,sessionLimits.Business,sessionLimits.Starter).first():null
   const id=auth?.account
   const logged=!!id&&(guest?id!=='admin':id==='admin')
   if(route==='auth')return json({logged,setup:false})

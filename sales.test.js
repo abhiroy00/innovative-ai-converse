@@ -137,3 +137,16 @@ test('safety counts and emergency pause stay within the signed-in workspace',asy
  assert.equal((await call('safety')).requested,false)
  assert.equal(db.prepare("SELECT running FROM assistants WHERE account='other'").get().running,1)
 })
+
+import {insights} from './cloud/insights.js'
+test('CRM suggestions prefer latest facts, explain scores and suppress stopped leads',()=>{
+ const lead={stage:'New',latest:'Website ka quote chahiye, budget 40k hai, within 15 days',reason:'Quote'}
+ const result=insights(lead,[{question:'Budget 30k'}])
+ assert.equal(result.score,90)
+ assert.deepEqual(result.facts,{project:'Website',budget:'budget 40k',deadline:'within 15 days'})
+ assert.equal(insights({...lead,optout:1}).score,0)
+ assert.equal(insights({...lead,paused:1}).score,0)
+ assert.equal(insights({...lead,stage:'Lost'}).score,0)
+ assert.equal(insights({...lead,reason:'Payment',stage:'Qualified'}).score,100)
+ assert.equal(insights({...lead,latest:'Phone [number]'}).facts.budget,'')
+})

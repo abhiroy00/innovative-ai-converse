@@ -27,18 +27,19 @@ async function api(action,d={}){
  return result
 }
 function list(){
- const records=data.contacts.filter(c=>(label(c.thread)+' '+c.latest+' '+c.memory+' '+c.reason).toLowerCase().includes(filter.toLowerCase())&&(!statusFilter||({hot:hot(c),paused:c.paused&&!c.optout,stopped:c.optout,waiting:c.paused&&!c.optout&&c.reason==='Human requested',due:due(c)})[statusFilter]))
- $('list').innerHTML=records.map(c=>'<button type="button" class="thread '+(c.thread===selected?'selected':'')+'" data-action="open" data-key="'+esc(c.thread)+'"><strong>'+label(c.thread)+'</strong>'+tag(c.stage)+(c.reason?tag(c.reason,true):'')+(c.paused?tag('Paused'): '')+'<span class="excerpt">'+esc(c.latest)+'</span><small>'+date(c.last_in)+'</small></button>').join('')||empty('No matching chats.')
+ const records=data.contacts.filter(c=>(label(c.thread)+' '+c.latest+' '+c.memory+' '+c.reason).toLowerCase().includes(filter.toLowerCase())&&(!statusFilter||({hot:hot(c),paused:c.paused&&!c.optout,stopped:c.optout,waiting:c.paused&&!c.optout&&c.reason==='Human requested',due:due(c),priority:true})[statusFilter]))
+ if(statusFilter==='priority')records.sort((a,b)=>b.priority-a.priority)
+ $('list').innerHTML=records.map(c=>'<button type="button" class="thread '+(c.thread===selected?'selected':'')+'" data-action="open" data-key="'+esc(c.thread)+'"><strong>'+label(c.thread)+'</strong>'+tag(c.stage)+(c.priority?tag(c.priority+'/100'): '')+(c.reason?tag(c.reason,true):'')+(c.paused?tag('Paused'): '')+'<span class="excerpt">'+esc(c.latest)+'</span><small>'+date(c.last_in)+'</small></button>').join('')||empty('No matching chats.')
 }
 async function inbox(){
  const c=contact()
- const left=card('Buyer inbox','<input id="find" aria-label="Search conversations" placeholder="Search messages or notes" value="'+esc(filter)+'"><select id="filter" aria-label="Filter conversations"><option value="">All conversations</option><option value="hot">High intent</option><option value="paused">Paused</option><option value="stopped">Opted out</option><option value="waiting">Human requested</option><option value="due">Due today or earlier</option></select><div id="list"></div>')
+ const left=card('Buyer inbox','<input id="find" aria-label="Search conversations" placeholder="Search messages or notes" value="'+esc(filter)+'"><select id="filter" aria-label="Filter conversations"><option value="">All conversations</option><option value="priority">Highest priority first</option><option value="hot">High intent</option><option value="paused">Paused</option><option value="stopped">Opted out</option><option value="waiting">Human requested</option><option value="due">Due today or earlier</option></select><div id="list"></div>')
  const right=c?card(label(selected),tag(c.stage)+(c.reason?tag(c.reason,true):'')+tag(c.optout?'Opted out':c.paused?'Manual handling':'No chat pause')+
  '<p class="bubble">'+esc(c.latest)+'</p>'+(c.optout?'<p class="warning">This buyer opted out. Do not contact them. Automatic replies are blocked.</p>':c.paused?'<p class="warning">AI replies are paused. A team member can respond in WhatsApp.</p>':'')+actions((c.optout?'':button(c.paused?'resume':'claim',c.paused?'Resume AI':'Take over chat','',true))+
  '<select id="stage" aria-label="Sales stage">'+['New','Qualified','Proposal','Won','Lost'].map(v=>'<option '+(v===c.stage?'selected':'')+'>'+v+'</option>').join('')+'</select>'+button('stage','Update stage'))+
  empty('Take over pauses automated replies for this buyer. Respond manually in WhatsApp. Updating the stage clears the lead alert.')+
  '<details><summary>Recent messages and activity</summary><div id="history">Loading…</div></details>')+
- card('Buyer memory','<p>Save only confirmed details, such as project scope, language and budget. These notes may inform future replies.</p><textarea id="memory" rows="3" maxlength="500" placeholder="e.g. Hindi, restaurant website, budget 40k">'+esc(c.memory)+'</textarea>'+actions(button('memory','Save notes','',true)+button('suggest','Use latest message')+button('forget','Delete notes')+'<small>Updated '+date(c.memory_at)+'</small>'))+
+ '<div id="insights"></div>'+card('Buyer memory','<p>Save only confirmed details, such as project scope, language and budget. These notes may inform future replies.</p><textarea id="memory" rows="3" maxlength="500" placeholder="e.g. Hindi, restaurant website, budget 40k">'+esc(c.memory)+'</textarea>'+actions(button('memory','Save notes','',true)+button('suggest','Use latest message')+button('forget','Delete notes')+'<small>Updated '+date(c.memory_at)+'</small>'))+
  card('Next action',actions('<a href="#tasks">Follow-up →</a><a href="#quotes">Create quote →</a><a href="#calendar">Book a slot →</a>')):
  card('Buyer details',empty(data.contacts.length?'Choose a buyer in the inbox. Clear filters to see all conversations.':'New conversations appear after linking and activating your assistant. You can set up the catalogue now.'))
  $('view').innerHTML='<div class="cols"><div>'+left+'</div><div id="detail">'+right+'</div></div>'
@@ -47,8 +48,12 @@ async function inbox(){
  $('filter').onchange=e=>{statusFilter=e.target.value;list()}
  $('find').oninput=e=>{filter=e.target.value;list()}
  if(!c)return
- const node=$('history')
+ const node=$('history'),panel=$('insights')
  const r=await api('history',{thread:selected})
+ const insight=r.insights
+ const suggested=Object.entries(insight.facts).filter(([,v])=>v).map(([key,v])=>key+': '+v).join(' · ')
+ panel.innerHTML=card('Suggested next step', '<p>'+esc(insight.next)+'</p>'+(insight.closed?'':actions(tag('Priority '+insight.score+'/100')+insight.signals.map(v=>tag(v.reason+' +'+v.points)).join(''))+empty('Priority uses recent messages and notes. Inbox scores use only the latest message and notes. Neither predicts a sale.')+(suggested?'<p>'+esc(suggested)+'</p>'+button('facts','Review in notes')+empty('Check dates and amounts with the buyer before saving.') : '')))
+ panel.dataset.draft=suggested
  node.innerHTML=r.messages.map(m=>'<div class="record"><small>'+date(m.at)+' · '+esc(m.state)+'</small>'+esc(m.question)+'<br><strong>'+esc(m.answer||'No automated reply')+'</strong></div>').join('')+r.events.map(v=>'<p>'+date(v.at)+' · '+esc(v.kind)+' '+esc(v.detail)+'</p>').join('')
 }
 function buyer(){
@@ -167,6 +172,11 @@ async function handle(a,key){
   if(location.hash!=='#inbox')location.hash='inbox'
   else {await inbox();if(innerWidth<751)$('detail')?.scrollIntoView({block:'start'})}
   return
+ }
+ if(a==='facts'){
+  const proposed=[$('memory').value.trim(),$('insights').dataset.draft].filter(Boolean).join('\n')
+  if(proposed.length>500)throw Error('Shorten the current notes before adding details.')
+  $('memory').value=proposed;$('memory').focus();return
  }
  if(a==='suggest'){
   $('memory').value=[$('memory').value.trim(),c.latest].filter(Boolean).join('\n').slice(0,500)
