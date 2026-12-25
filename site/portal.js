@@ -35,7 +35,7 @@ function controls(){
  const c=current,a=c.assistant
  const prompt=el('persona').value.trim()
  const steps=[a.linked,knowledge.saved(),!!prompt,!!prompt&&testedPrompt===prompt,a.running]
- const next=steps.indexOf(false)
+ const next=a.running?-1:steps.findIndex((done,i)=>!done&&i!==1)
  document.querySelectorAll('#journey a').forEach((link,i)=>{
   link.classList.toggle('complete',!!steps[i])
   if(i===next)link.setAttribute('aria-current','step')
@@ -57,7 +57,9 @@ function controls(){
 }
 function show({client:c,events}){
  seq++;current=c
+ requestAnimationFrame(highlightSection)
  knowledge.init()
+ el('planLine').textContent=c.plan+' · '+c.used.toLocaleString('en-IN')+' of '+c.limit.toLocaleString('en-IN')+' replies used'
  el('tier').textContent=c.plan+' · ₹'+c.monthly.toLocaleString('en-IN')
  el('usage').textContent=c.used+' / '+c.limit.toLocaleString('en-IN')
  el('meter').max=c.limit
@@ -131,7 +133,12 @@ function renderQR(q){
  el('cancelQR').hidden=!exists
  el('cancelQR').textContent=pairing?'Cancel linking':'Disconnect'
  el('pairing').hidden=!pairing
- el('connection').textContent=other?'Connected · '+a.number:meta?'Meta ID assigned. To use QR, ask your administrator to select WhatsApp Web under Connection method.':!current.active?'Ask your provider to activate your plan. You can test your prompt now.':!q.online?'WhatsApp host offline. Retrying automatically.':q.linked?'Connected · WhatsApp Web':failed?'Linking failed. Cancel and try again.':phone?'Phone pairing':pairing?(q.image?'Waiting for scan…':'Preparing QR…'):exists?'Reconnecting…':'Use your personal or business WhatsApp number.'
+ el('connectHeading').textContent=a.linked?'WhatsApp connected':pairing?'Link your device':'Link WhatsApp'
+ const skip=document.querySelector('#linkCard .skip')
+ skip.hidden=pairing
+ skip.href=a.linked?'#knowledgeCard':'#trial'
+ skip.textContent=a.linked?'Review business details →':'Try a reply without connecting →'
+ el('connection').textContent=other?'Connected · '+a.number:meta?'Meta ID assigned. To use QR, ask your administrator to select WhatsApp Web under Connection method.':!current.active?'Ask your provider to activate your plan. You can test your prompt now.':!q.online?'WhatsApp host offline. Retrying automatically.':q.linked?'Connected · WhatsApp Web':failed?'Linking failed. Cancel and try again.':phone?'Phone pairing':pairing?(q.image?'Waiting for scan…':'Preparing QR…'):exists?'Reconnecting…':'Choose how to link your personal or business number.'
  el('pairTitle').textContent=failed?'Please retry':phone?'Enter this code on your phone':'Scan with your phone'
  el('pairSteps').textContent=failed?'Cancel linking, then choose QR or phone number again.':'WhatsApp → Linked devices → Link a device'+(phone?' → Link with phone number instead':'')
  el('pairDigits').hidden=!q.code
@@ -147,7 +154,7 @@ function renderQR(q){
 async function qrAction(action,number){
  clearTimeout(qrTimer)
  const request=++seq
- el('getCode').disabled=el('byPhone').disabled=el('scan').disabled=true
+ if(action!=='status')el('getCode').disabled=el('byPhone').disabled=el('scan').disabled=true
  el('scanLabel').textContent=action==='start'?'Preparing QR…':'Show QR code'
  if(action!=='status')el('qrError').textContent=''
  try{
@@ -159,6 +166,7 @@ async function qrAction(action,number){
   if(request!==seq)return
   if(action==='remove'||action==='start'||action==='phone'||q.state==='idle'&&current.assistant.qr.state!=='idle')current.assistant.requested=false
   renderQR(q)
+  if((action==='start'||action==='phone')&&!el('pairing').hidden)el('pairing').scrollIntoView({block:'nearest'})
   if(action!=='status')note(action==='remove'?'Replies stopped. Check Linked devices on your phone to confirm removal.':'')
  }catch(e){el('qrError').textContent=e.message;qrTimer=setTimeout(()=>qrAction('status'),6000)}
  finally{el('getCode').disabled=el('byPhone').disabled=el('scan').disabled=false;el('scanLabel').textContent='Show QR code'}
@@ -181,10 +189,15 @@ el('unlink').onclick=async()=>{
  if(!confirm('Stop replies and remove this workspace’s access token? Revoke the integration in Meta separately.'))return
  try{show(await call('link/remove'));note('Disconnected.')}catch(e){note(e.message,true)}
 }
+for(const example of document.querySelectorAll('#examples button'))example.onclick=()=>{
+ el('sample').value=example.textContent
+ el('sample').focus()
+}
 el('try').onsubmit=async e=>{
  e.preventDefault()
  const text=el('sample').value.trim()
  if(!text)return
+ el('trialError').textContent=''
  el('question').textContent=text;el('test').disabled=true;el('kind').textContent='AI assistant';el('answer').textContent='Writing a reply…'
  try{
   const persona=el('persona').value
@@ -193,6 +206,19 @@ el('try').onsubmit=async e=>{
   controls()
   el('kind').textContent=r.ai?'AI assistant · Prompt preview':'Knowledge & FAQ preview · Style not applied'
   el('answer').textContent=r.answer
- }catch(err){el('answer').textContent=err.message}finally{el('test').disabled=false}
+ }catch(err){el('answer').textContent='No reply yet.';el('trialError').textContent=err.message}finally{el('test').disabled=false}
 }
 call('me').then(show).catch(()=>{})
+
+const setupLinks=[...document.querySelectorAll('#journey a')]
+function highlightSection(){
+ if(el('portal').hidden)return
+ const sections=setupLinks.map(link=>document.querySelector(link.hash))
+ const index=sections.findLastIndex(section=>section.getBoundingClientRect().top<=125)
+ const end=window.scrollY+innerHeight>=document.documentElement.scrollHeight-3
+ const paired=sections[2].offsetTop===sections[3].offsetTop
+ const target=sections.findIndex(section=>'#'+section.id===location.hash&&section.getBoundingClientRect().top>=70&&section.getBoundingClientRect().top<innerHeight*.7)
+ const active=target>=0?target:end?4:paired&&index===3&&location.hash!=='#trial'&&!sections[3].contains(document.activeElement)?2:Math.max(0,index)
+ setupLinks.forEach((link,i)=>link.classList.toggle('current',i===active))
+}
+for(const type of ['scroll','hashchange','resize','focusin'])window.addEventListener(type,highlightSection,{passive:true})

@@ -34,7 +34,7 @@
 #portal .activation{background:#dff6e9}
 @media(max-width:670px){#portal{padding:18px 12px 52px}.overview{padding:18px}.overview div+div{padding-left:0;border:none}#journey{grid-template-columns:1fr 1fr}#journey a{font-size:12px;gap:5px}#portal header{gap:12px;flex-wrap:wrap}#portal .actions{flex-wrap:wrap}#portal .filters{flex-wrap:wrap}#portal #try input{min-width:0}#portal .card{padding:16px}}
 
-#linkCard>div:last-child,#numberForm{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+#linkCard>.methods,#numberForm{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
 #numberForm{margin-top:12px;align-items:end}#numberForm label{margin:0;flex:1;min-width:180px}#numberForm small{width:100%}
 #pairDigits{display:block;font:700 clamp(24px,5vw,38px) monospace;letter-spacing:.09em;color:#075944;padding:14px;background:#eaf9ef;border-radius:12px;width:fit-content}
 #journey{grid-template-columns:repeat(5,minmax(0,1fr))}
@@ -53,3 +53,62 @@
 #kbFeedback{max-width:60ch;font-weight:600;color:#095845}
 #knowledgeCard .disclosure{border-top:1px solid #deebe4;padding-top:15px;font-size:13px}
 @media(max-width:760px){#journey{grid-template-columns:repeat(2,minmax(0,1fr))}.knowledgeGrid{grid-template-columns:100%;gap:6px}#linkCard .methods,#linkCard .methods button{width:100%}#portal .card{padding:16px}}
+
+/* Client workspace navigation and connection panel */
+#portal{padding-top:18px;--page:#f3f6f4}
+#portal header{display:flex;justify-content:space-between;align-items:center;margin:0 0 20px;padding-bottom:14px;border-bottom:1px solid #dae5df}
+.identity{display:flex;align-items:center;gap:11px;min-width:0;flex:1}
+.identity small{font-size:10px;letter-spacing:.14em;color:#506c65;font-weight:700}
+#company{display:block;font-size:16px;overflow-wrap:anywhere}
+#portal .titleRow{justify-content:flex-start;gap:14px}
+#portal h1{font-size:clamp(24px,3vw,35px);letter-spacing:-.046em;line-height:1.15;margin:0}
+#subscription summary{display:flex;align-items:center;gap:10px;margin-top:9px;font-size:14px;color:#536b66;font-weight:400}
+#subscription summary span+span{color:#076551;font-weight:650}
+#subscription summary span+span:after{content:' +'}
+#subscription[open] summary span+span:after{content:' −'}
+#subscription .overview{margin:15px 0 0;box-shadow:none}
+#portal #journey{position:sticky;top:0;z-index:3;background:var(--page);padding:12px 0;margin:8px 0 5px;display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+#portal #journey a{border:0;border-radius:11px;justify-content:center;padding:10px 2px;color:#425f57}
+#portal #journey a:hover,#portal #journey a.current{background:#dceee5;color:#064e40}
+#portal #journey a.current:before{background:#075745;color:white}
+#portal #journey a:not(.current):not(.complete):before{background:transparent;color:inherit}
+#portal section{scroll-margin-top:84px}
+#portal #linkCard{display:grid;grid-template-columns:minmax(0,1fr) 29%;gap:18px 12px;border:0;padding:30px 36px;background:radial-gradient(ellipse at 85% 65%,#1a6957,transparent 58%),#093b35;color:white;overflow:hidden}
+#linkCard .art{grid-column:2;grid-row:1/4;align-self:center;width:100%;max-height:218px}
+#linkCard>.flex,#linkCard>.methods,#linkCard>.skip{grid-column:1;min-width:0}
+#portal #linkCard .methods{justify-content:flex-start;gap:12px}
+#portal #linkCard h2{color:white;font-size:26px;letter-spacing:-.03em}
+#linkCard #connection{color:#d2e8df;font-size:15px}
+#linkCard #qrError{color:#ffdbb4}
+#linkCard .methods button{background:#ffffff0c;border-color:#89b6a7;color:white;min-height:68px}
+#linkCard #scan{background:#c3f8bd;border-color:#c3f8bd;color:#103e35}
+#linkCard .methods button:hover{transform:translateY(-2px);filter:brightness(1.08)}
+#linkCard .skip{color:#d5f6e7;font-size:14px;width:fit-content}
+#linkCard .skip:hover{text-decoration:underline}
+#privacy{margin:13px 6px 24px}
+#privacy summary{font-weight:400}
+#privacy b{color:#09634e}
+#knowledgeCard{border-top:1px solid var(--line)}
+#portal #examples{justify-content:flex-start;gap:6px;margin:14px 0}
+#examples button{min-height:34px;font-size:12px;padding:6px 10px;border-radius:25px}
+#trialError{color:#963321}
+#portal #pairing{scroll-margin-top:95px}
+@media(max-width:900px){
+ #portal #linkCard{padding:24px;grid-template-columns:1fr}
+ #linkCard .art{display:none}
+}
+@media(max-width:670px){
+ #portal header{margin-bottom:16px}
+ #portal .titleRow{gap:8px}
+ #portal #journey{gap:1px;padding:8px 0;background:var(--page)}
+ #portal #journey a{flex-direction:column;gap:5px;font-size:clamp(10px,2.9vw,12px);padding:6px 0;letter-spacing:-.025em}
+ #portal #linkCard{padding:20px;gap:14px}
+ #portal #linkCard h2{font-size:22px}
+ #linkCard .methods button{min-height:60px;padding:10px 15px}
+ #subscription summary{font-size:12px;justify-content:space-between;gap:4px}
+ #portal #connection{font-size:14px}
+ #portal #pairing img{max-width:100%}
+ #portal :is(input,textarea,select){font-size:16px}
+}
+@media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+@media print{#portal #pairing{display:none!important}}
