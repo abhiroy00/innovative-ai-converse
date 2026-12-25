@@ -26,7 +26,7 @@ export async function stillOpen(db,id,thread,rev){
  return !!await sql(db,'SELECT 1 FROM sales_contacts WHERE account=? AND thread=? AND revision=? AND paused=0 AND optout=0',id,thread,rev).first()
 }
 export async function gap(db,id,text,answer){
- if(!/could you share more detail|i (don't|do not) (have|know)|team (will|needs to) confirm|pata nahi|jaankari nahi/i.test(answer))return
+ if(!/don’t have a confirmed|exact (rate|time) .*confirm nahi|sure nahi hoon|not sure about that|needs confirmation|team se confirm karna padega|could you share more detail|i (don't|do not) (have|know)|team (will|needs to) confirm|pata nahi|jaankari nahi/i.test(answer))return
  const topic=mask(text).toLowerCase().replace(/[^\p{L}\p{M}\d ]/gu,' ').replace(/\s+/g,' ').trim().slice(0,100)
  if(topic)await sql(db,'INSERT INTO sales_gaps VALUES(?,?,?,1,?) ON CONFLICT(account,topic) DO UPDATE SET hits=hits+1,updated=excluded.updated',id,topic,mask(text),Date.now()).run()
 }

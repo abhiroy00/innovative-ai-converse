@@ -79,7 +79,7 @@ async function incoming(env,phone,m){
   if(!contact.optout)await recordAd(env.DB,c.id,thread,m.referral).catch(()=>console.warn("Ad attribution unavailable"))
   if(contact.paused||contact.optout){state='paused';return}
   c.buyerContext=contact.memory
-  const history=(await statement(env,"SELECT question,answer FROM messages WHERE account=? AND thread=? AND state='sent' AND at>? ORDER BY at DESC LIMIT 3",c.id,thread,now-86400000).all()).results.reverse().flatMap(row=>[{role:'user',content:row.question.slice(0,250)},{role:'assistant',content:row.answer.slice(0,250)}])
+  const history=(await statement(env,"SELECT question,answer FROM messages WHERE account=? AND thread=? AND state='sent' AND at>? ORDER BY at DESC LIMIT 6",c.id,thread,now-86400000).all()).results.reverse().flatMap(row=>[{role:'user',content:row.question.slice(0,250)},{role:'assistant',content:row.answer.slice(0,250)}])
   delivery=await reserveQuote(env.DB,c.id,thread,m.text.body,Number(m.timestamp)*1000,mid)
   reply=delivery?'Your quotation from '+c.name+' · View, respond or save as PDF. Keep this link private. https://innovative-ai-converse.pages.dev/quotation#'+delivery.token:(await compose(env,c,c.persona,m.text.body,false,history)).answer.slice(0,1500)
   const allowed=await statement(env,"SELECT a.id FROM accounts a JOIN assistants b ON b.account=a.id LEFT JOIN subscriptions s ON s.client=a.id WHERE a.id=? AND a.phone=? AND a.enabled=1 AND b.running=1 AND b.revision=? AND coalesce(s.paidUntil,a.renew)>? AND coalesce(s.pay,'manual') NOT IN ('paused','halted','cancelled','expired') AND NOT EXISTS(SELECT 1 FROM leads WHERE id=? AND json_extract(record,'$.paused')=1)",c.id,String(phone),c.revision,Date.now(),thread).first()

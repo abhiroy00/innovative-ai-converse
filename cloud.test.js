@@ -298,3 +298,21 @@ test('15 concurrent client logins respect plan limits and revocation',async t=>{
   }
  }
 })
+test('different follow-ups trigger a focused rewrite instead of repeating a pitch',async()=>{
+ const c={id:'test',faq:'',previewNotes:''}
+ const past='We build websites and apps. Which service do you need?'
+ const history=[{role:'user',content:'website chahiye'},{role:'assistant',content:past}]
+ let calls=0
+ const env={DB:{prepare:()=>({bind:()=>({first:()=>({n:1})})})},AI:{run:async()=>({response:++calls===1?past.toUpperCase():'Restaurant ke liye online orders bhi lene hain?'})}}
+ const r=await compose(env,c,'Friendly','Restaurant ke liye',false,history)
+ assert.equal(calls,2)
+ assert.match(r.answer,/online orders/)
+ calls=0
+ env.AI.run=async()=>{calls++;return {response:'How can I help you today?'}}
+ const price=await compose(env,c,'Friendly','Website ka price kya hai?',false,history)
+ assert.equal(calls,2)
+ assert.match(price.answer,/rate/)
+ assert.equal(price.ai,false)
+ const facts=await compose({}, {...c,faq:'hours | 9 to 5'},'','hours again',false,[{role:'assistant',content:'9 to 5'}])
+ assert.equal(facts.answer,'9 to 5')
+})

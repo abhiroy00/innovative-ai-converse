@@ -108,7 +108,7 @@ export async function relay(e,token,d){
  const contact=await receive(e.DB,c.id,thread,question,now)
   if(contact.paused||contact.optout){await sql(e,"UPDATE messages SET state='paused' WHERE id=?",mid).run();return {}}
   c.buyerContext=contact.memory
- const history=(await sql(e,"SELECT question,answer FROM messages WHERE account=? AND thread=? AND state='sent' AND at>? ORDER BY at DESC LIMIT 3",c.id,thread,now-86400000).all()).results.reverse().flatMap(r=>[{role:'user',content:r.question.slice(0,250)},{role:'assistant',content:r.answer.slice(0,250)}])
+ const history=(await sql(e,"SELECT question,answer FROM messages WHERE account=? AND thread=? AND state='sent' AND at>? ORDER BY at DESC LIMIT 6",c.id,thread,now-86400000).all()).results.reverse().flatMap(r=>[{role:'user',content:r.question.slice(0,250)},{role:'assistant',content:r.answer.slice(0,250)}])
  const {answer}=await compose(e,c,c.persona,question,false,history)
  await gap(e.DB,c.id,question,answer)
  const allowed=(await eligible())?.revision===c.revision&&await stillOpen(e.DB,c.id,thread,contact.revision)
