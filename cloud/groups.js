@@ -2,6 +2,7 @@
 import {plans,mask} from './common.js'
 import {intent} from './sales.js'
 const valid=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x)
+const defaultOn=(e,slot)=>stmt(e,'SELECT 1 FROM group_defaults WHERE slot=?',slot).first()
 const stmt=(e,s,...a)=>e.DB.prepare(s).bind(...a)
 export async function settings(e,c,d){
  const link=await stmt(e,'SELECT slot,state FROM qr_links WHERE account=? AND device IS NOT NULL',c.id).first()
@@ -15,13 +16,16 @@ export async function settings(e,c,d){
   if(!await q('UPDATE group_rules SET enabled=?2,guide=?3,revision=revision+1 WHERE slot=?1 AND gid=?4 AND revision=?5 RETURNING gid',+d.enabled,d.guide.trim(),d.gid,d.revision).first())return null
  }
  const sync=await q('SELECT * FROM group_sync WHERE slot=?').first()
- return {groups:(await q('SELECT gid,title,enabled,guide,revision FROM group_rules WHERE slot=? ORDER BY enabled DESC,title').all()).results,connected,pending:!!sync?.requested&&sync.requested>now-30000,updated:sync?.updated}
+ const ready=await q('SELECT 1 FROM group_host WHERE slot=? AND seen>?',now-35000).first()
+ return {all:!!await defaultOn(e,slot),ready:!!ready,groups:(await q('SELECT gid,title,enabled,guide,revision FROM group_rules WHERE slot=? ORDER BY enabled DESC,title').all()).results,connected,pending:!!sync?.requested&&sync.requested>now-30000,updated:sync?.updated}
 }
-export async function groupPoll(e,rows){
+export async function groupPoll(e,rows,capable){
  for(const row of rows){
   const x=await stmt(e,'SELECT requested FROM group_sync WHERE slot=?',row.slot).first()
   if(x?.requested>Date.now()-30000)row.sync=x.requested
-  row.groups=(await stmt(e,'SELECT gid FROM group_rules WHERE slot=? AND enabled=1',row.slot).all()).results.map(x=>x.gid)
+  row.all=!!await defaultOn(e,row.slot)
+  if(capable)await stmt(e,'INSERT OR REPLACE INTO group_host VALUES(?,?)',row.slot,Date.now()).run()
+  row.groups=(await stmt(e,'SELECT gid FROM group_rules WHERE slot=? AND enabled=?',row.slot,row.all?0:1).all()).results.map(x=>x.gid)
  }
  return {slots:rows}
 }
@@ -33,8 +37,7 @@ export async function groupAction(e,d,now,join,live){
   const check='EXISTS(SELECT 1 FROM group_sync WHERE slot=? AND requested=?)'
   const payload=JSON.stringify(d.groups)
   await e.DB.batch([
-   q("DELETE FROM group_rules WHERE slot=? AND gid NOT IN (SELECT json_extract(value,'$.gid') FROM json_each(?)) AND "+check,slot,payload,slot,d.sync),
-   q("INSERT INTO group_rules(slot,gid,title) SELECT ?,json_extract(value,'$.gid'),json_extract(value,'$.title') FROM json_each(?) WHERE "+check+" ON CONFLICT(slot,gid) DO UPDATE SET title=excluded.title",slot,payload,slot,d.sync),
+   q("INSERT INTO group_rules(slot,gid,title,enabled) SELECT ?,json_extract(value,'$.gid'),json_extract(value,'$.title'),EXISTS(SELECT 1 FROM group_defaults WHERE slot=?) FROM json_each(?) WHERE "+check+" ON CONFLICT(slot,gid) DO UPDATE SET title=excluded.title",slot,slot,payload,slot,d.sync),
    q('UPDATE group_sync SET requested=0,updated=? WHERE slot=? AND requested=?',now,slot,d.sync)
   ])
   return {ok:true}
@@ -49,6 +52,7 @@ export async function groupAction(e,d,now,join,live){
   return {allowed:!!ok}
  }
  if(d.action!=='groupReply'||d.mentioned!==true||typeof d.text!=='string'||!d.text.trim()||d.text.length>1000)return {}
+ await q("INSERT OR IGNORE INTO group_rules(slot,gid,title,enabled) SELECT ?,?,'Group',1 WHERE EXISTS(SELECT 1 FROM group_defaults WHERE slot=?)",slot,gid,slot).run()
  const c=await q(enabled,slot,gid,now).first()
  if(!c)return {}
  if(['Opted out','Human requested'].includes(intent(d.text))){

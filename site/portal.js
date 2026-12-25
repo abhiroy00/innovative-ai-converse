@@ -252,8 +252,9 @@ async function loadGroups(body={}){
    await new Promise(resolve=>setTimeout(resolve,2000))
    r=await call('groups')
   }
+  el('groupMode').textContent=(r.all?'Default ON · All groups except those turned off':'Selected groups')+' · @mentions only'
   const count=r.groups.filter(x=>x.enabled).length
-  status.textContent=!r.connected?'Connect your paired WhatsApp number to load groups.':count+' enabled · '+(r.updated?'Last loaded '+new Date(r.updated).toLocaleString():'No groups loaded yet.')
+  status.textContent=!r.connected?'Connect your paired WhatsApp number to load groups.':!r.ready?'Group replies pending a WhatsApp runner update.':count+' enabled in saved list · '+(r.updated?'Last loaded '+new Date(r.updated).toLocaleString():'No groups loaded yet.')
   if(body.action==='sync'&&(!r.updated||Date.now()-r.updated>35000))status.textContent='Could not refresh groups. Check your connection and retry.'
   list.replaceChildren()
   for(const g of r.groups){

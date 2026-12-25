@@ -175,6 +175,15 @@ test('admin, cloud CRM and client access are isolated',async t=>{
  await runner('receipt',{...freshGroup,sent:true})
  await groupReply({...gm,text:'STOP',mid:'5'.repeat(64)})
  assert.equal((await groups()).groups[0].enabled,0)
+ db.prepare('INSERT INTO group_defaults VALUES(?)').run(slot)
+ const polled=(await (await runner('poll',{groupMentions:true})).json()).slots[0]
+ assert.equal(polled.all,true)
+ assert.deepEqual(polled.groups,[gid])
+ assert.equal((await groups()).ready,true)
+ const newGroup={...gm,gid:'1'.repeat(64),mid:'4'.repeat(64)}
+ assert.ok(!(await groupReply({...newGroup,mentioned:false})).reply)
+ assert.ok((await groupReply(newGroup)).reply)
+ assert.equal((await groups()).groups.find(g=>g.gid===gid).enabled,0)
  assert.equal((await (await runner('authorize',nextMsg)).json()).allowed,true)
  assert.ok(!(await (await runner('authorize',nextMsg)).json()).allowed)
  await act('memory',{memory:''})

@@ -46,7 +46,7 @@ export async function relay(e,token,d){
    if(!rows.results.length)return null
    if(host.seen<now-35000)await sql(e,"UPDATE qr_links SET state='reconnecting' WHERE state='connected' AND slot IN (SELECT slot FROM qr_restore)").run()
    await sql(e,'UPDATE qr_host SET seen=? WHERE id=1',now).run()
-   return groupPoll(e,rows.results)
+   return groupPoll(e,rows.results,d.groupMentions===true)
   }
   if(!restored.results.some(r=>r.slot===d.slot)||d.action==='media'||d.action==='reply'&&d.preflight!==true)return null
  }
@@ -58,7 +58,7 @@ export async function relay(e,token,d){
   await sql(e,'DELETE FROM qr_links WHERE slot IN (SELECT q.slot'+join+'WHERE NOT ('+live+'))',now).run()
   if(Math.floor(now/60000)!==Math.floor(host.seen/60000))await sql(e,"UPDATE messages SET state='unknown' WHERE thread LIKE 'qr_%' AND state='pending' AND at<?",now-180000).run()
   const rows=await sql(e,"SELECT (SELECT enabled FROM sales_media WHERE account=q.account) as media,q.slot,q.device,q.state,q.account,b.running,CASE WHEN q.state='phone' THEN q.image END AS number"+join+'LEFT JOIN assistants b ON b.account=a.id WHERE '+live,now).all()
-  return groupPoll(e,rows.results)
+  return groupPoll(e,rows.results,d.groupMentions===true)
  }
  const slot=d.slot
  if(!/^[a-f0-9]{64}$/.test(slot))return {}

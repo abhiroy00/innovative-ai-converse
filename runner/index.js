@@ -18,14 +18,15 @@ async function call(action,body={}){
  if(!r.ok)throw Error('Cloud unavailable')
  return r.json()
 }
+const acceptsGroup=(item,gid)=>item.all?!item.groups.has(gid):item.groups.has(gid)
 async function open(row){
  const {slot}=row
- const item={groups:new Set(row.groups||[]),media:row.media,running:row.running,device:row.device}
+ const item={all:!!row.all,groups:new Set(row.groups||[]),media:row.media,running:row.running,device:row.device}
  sessions.set(slot,item)
  const alive=()=>sessions.get(slot)===item
  const {state,saveCreds}=await useMultiFileAuthState(path(slot))
  if(row.device&&!state.creds.me){await call('lost',{slot});return}
- const sock=item.sock=makeWASocket({auth:state,logger,browser:Browsers.ubuntu('Chrome'),markOnlineOnConnect:false,syncFullHistory:false,shouldSyncHistoryMessage:()=>false,shouldIgnoreJid:id=>(id.endsWith('@g.us')&&!item.groups.has(digest(slot+'|group|'+id)))||id.endsWith('@broadcast')||id.endsWith('@newsletter')})
+ const sock=item.sock=makeWASocket({auth:state,logger,browser:Browsers.ubuntu('Chrome'),markOnlineOnConnect:false,syncFullHistory:false,shouldSyncHistoryMessage:()=>false,shouldIgnoreJid:id=>(id.endsWith('@g.us')&&!acceptsGroup(item,digest(slot+'|group|'+id)))||id.endsWith('@broadcast')||id.endsWith('@newsletter')})
  const since=Math.floor(Date.now()/1000)
  sock.ev.on('creds.update',()=>{if(alive())saveCreds().catch(()=>sock.end())})
  sock.ev.on('connection.update',u=>{
@@ -64,7 +65,7 @@ async function open(row){
    const jid=m.key.remoteJid,body=m.message?.conversation||m.message?.extendedTextMessage?.text
    if(jid?.endsWith('@g.us')){
     const gid=digest(slot+'|group|'+jid)
-    if(!item.groups.has(gid)||m.key.fromMe||!m.key.id||!body||!m.key.participant||!(Number(m.messageTimestamp)>=since)||Date.now()/1000-Number(m.messageTimestamp)>120)continue
+    if(!acceptsGroup(item,gid)||m.key.fromMe||!m.key.id||!body||!m.key.participant||!(Number(m.messageTimestamp)>=since)||Date.now()/1000-Number(m.messageTimestamp)>120)continue
     const mentions=m.message?.extendedTextMessage?.contextInfo?.mentionedJid||[]
     const normalize=id=>id?.replace(/:\d+@/,'@')
     const own=[sock.user.id,sock.user.lid,state.creds.me?.lid].filter(Boolean).map(normalize)
@@ -77,7 +78,7 @@ async function open(row){
      if(!reply||!(await call('groupAuthorize',{slot,gid,mid})).allowed)return
      let sent=false
      try{
-      if(alive()&&item.running&&item.groups.has(gid)){
+      if(alive()&&item.running&&acceptsGroup(item,gid)){
        await sock.sendMessage(jid,{text:reply,linkPreview:null},{quoted:m})
        sent=true
       }
@@ -132,7 +133,7 @@ async function publish(slot,item){
 async function poll(){
  let delay=4500
  try{
-  const {slots}=await call('poll')
+  const {slots}=await call('poll',{groupMentions:true})
   const wanted=new Set(slots.map(r=>r.slot))
   for(const [slot,item] of sessions)if(!wanted.has(slot)){
    sessions.delete(slot)
@@ -148,6 +149,7 @@ async function poll(){
     try{await open(row)}catch{sessions.delete(row.slot);console.warn('Pairing socket could not open')}
    }
    else{
+    item.all=!!row.all
     item.groups=new Set(row.groups||[])
     if(row.sync&&item.accepted&&row.sync!==item.sync){
      item.sync=row.sync
