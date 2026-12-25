@@ -112,6 +112,38 @@ test('admin, cloud CRM and client access are isolated',async t=>{
  const anotherMessage={...msg,mid:'e'.repeat(64),text:'shipping'}
  assert.equal((await (await runner('reply',anotherMessage)).json()).reply,'Free delivery in Jaipur.')
  assert.equal((await knowledge({action:'save',body:'',version:1})).status,200)
+ const salesCall=(body,session=key)=>call('portal/sales',body,session)
+ const board=async()=>await (await salesCall({action:'board'})).json()
+ const act=async(action,extra={})=>{
+  const {thread,revision}=(await board()).contacts[0]
+  return salesCall({thread,revision,action,...extra})
+ }
+ const pendingQuote={...msg,mid:'1'.repeat(64),preflight:true,text:'Please send a quote'}
+ await runner('reply',pendingQuote)
+ assert.equal((await board()).contacts[0].reason,'Quote')
+ const row=(await board()).contacts[0]
+ assert.equal((await salesCall({action:'history',thread:row.thread},second)).status,400)
+ assert.equal((await salesCall({action:'board'},cookie)).status,401)
+ assert.equal((await act('claim')).status,200)
+ assert.equal((await (await runner('authorize',pendingQuote)).json()).allowed,false)
+ assert.equal((await salesCall({action:'resume',thread:row.thread,revision:row.revision})).status,400)
+ assert.equal((await act('resume')).status,200)
+ await act('memory',{memory:'Website budget 30k'})
+ await act('memory',{memory:'Website budget 40k'})
+ let system=''
+ env.AI={run:async(model,input)=>{system=input.messages[0].content;return {response:'Hello'}}}
+ const nextMsg={...pendingQuote,mid:'2'.repeat(64),text:'Timeline?'}
+ await runner('reply',nextMsg)
+ assert.match(system,/40k/);assert.doesNotMatch(system,/30k/)
+ assert.equal((await (await runner('authorize',nextMsg)).json()).allowed,true)
+ assert.ok(!(await (await runner('authorize',nextMsg)).json()).allowed)
+ await act('memory',{memory:''})
+ assert.equal((await board()).contacts[0].memory,'')
+ const topic=(await board()).gaps[0].topic
+ assert.equal((await salesCall({action:'faq',topic,keywords:'quote',answer:'Quotes take two days.'})).status,200)
+ assert.match((await (await knowledge({action:'read'})).json()).body,/Quotes/)
+ assert.equal((await salesCall({action:'undo'})).status,200)
+ assert.equal((await (await knowledge({action:'read'})).json()).body,'')
  await assistant('pause')
  assert.ok(!(await (await runner('reply',{...msg,mid:'e'.repeat(64)})).json()).reply)
  await qr('remove')

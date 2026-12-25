@@ -1,0 +1,104 @@
+﻿import {mask} from './common.js'
+import {notes,saveNotes} from './notes.js'
+export const sql=(db,q,...params)=>db.prepare(q).bind(...params)
+export const rows=async stmt=>(await stmt.all()).results
+export function requireSales(condition,msg='Check the details and try again.'){
+ if(!condition)throw Object.assign(Error(msg),{public:true})
+}
+export function intent(text){
+ if(/\b(stop|unsubscribe|opt out|don't message|do not contact|message mat|band karo)\b/i.test(text))return 'Opted out'
+ if(/\b(human|real person|talk to (someone|agent)|agent se|owner se|insaan se|manager se)\b/i.test(text))return 'Human requested'
+ if(/\b(no thanks|not interested|nahi chahiye|cancel)\b/i.test(text))return ''
+ if(/\b(payment link|advance payment|pay now|payment karna|upi link)\b/i.test(text))return 'Payment'
+ if(/\b(quotation|quote|proposal|estimate|costing)\b|कोटेशन/i.test(text))return 'Quote'
+ if(/\b(meeting|appointment|demo|schedule|book a call|call karo)\b|मीटिंग/i.test(text))return 'Meeting'
+ return ''
+}
+export async function receive(db,id,thread,text,now){
+ const reason=intent(text),stop=+(reason==='Opted out'),manual=+(stop||reason==='Human requested')
+ return sql(db,"INSERT INTO sales_contacts(account,thread,updated,last_in,latest,reason,paused,optout) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(account,thread) DO UPDATE SET last_in=excluded.last_in,updated=excluded.updated,latest=excluded.latest,follow=0,reason=CASE WHEN excluded.reason='' THEN reason ELSE excluded.reason END,paused=max(paused,excluded.paused),optout=max(optout,excluded.optout),consent=CASE WHEN excluded.optout THEN 0 ELSE consent END,revision=revision+1 RETURNING *",id,thread,now,now,mask(text),reason,manual,stop).first()
+}
+export async function stillOpen(db,id,thread,rev){
+ return !!await sql(db,'SELECT 1 FROM sales_contacts WHERE account=? AND thread=? AND revision=? AND paused=0 AND optout=0',id,thread,rev).first()
+}
+export async function gap(db,id,text,answer){
+ if(!/could you share more detail|i (don't|do not) (have|know)|team (will|needs to) confirm|pata nahi|jaankari nahi/i.test(answer))return
+ const topic=mask(text).toLowerCase().replace(/[^\p{L}\p{M}\d ]/gu,' ').replace(/\s+/g,' ').trim().slice(0,100)
+ if(topic)await sql(db,'INSERT INTO sales_gaps VALUES(?,?,?,1,?) ON CONFLICT(account,topic) DO UPDATE SET hits=hits+1,updated=excluded.updated',id,topic,mask(text),Date.now()).run()
+}
+export const event=(db,id,thread,kind,detail='')=>sql(db,'INSERT INTO sales_events VALUES(?,?,?,?,?)',id,thread,kind,Date.now(),detail)
+export async function sales(env,c,d){
+ const db=env.DB,id=c.id,t=d.thread,now=Date.now()
+ const q=(s,...a)=>sql(db,s,id,...a)
+ if(d.action==='board'){
+  const since=now-86400000
+  const [contacts,gaps,quotes,slots,catalog,summary,backup]=await Promise.all([
+   rows(q('SELECT * FROM sales_contacts WHERE account=? ORDER BY updated DESC LIMIT 300')),
+   rows(q('SELECT * FROM sales_gaps WHERE account=? ORDER BY hits DESC LIMIT 50')),
+   rows(q('SELECT * FROM sales_quotes WHERE account=? ORDER BY at DESC LIMIT 300')),
+   rows(q('SELECT * FROM sales_slots WHERE account=? ORDER BY start')),
+   rows(q('SELECT * FROM sales_catalog WHERE account=? ORDER BY title LIMIT 500')),
+   q("SELECT count(distinct thread) as chats,sum(state='sent') as sent,sum(state in ('unknown','failed')) as errors FROM messages WHERE account=? AND at>=?",since).first(),
+   q('SELECT version FROM sales_backups WHERE account=?').first()
+  ])
+  return {contacts,gaps,quotes,slots,catalog,summary,backup:!!backup,business:c.name,active:c.active}
+ }
+ if(d.action==='faq'||d.action==='undo'){
+  const original=await notes(db,id)
+  let body
+  if(d.action==='faq'){
+   requireSales(await q('SELECT 1 FROM sales_gaps WHERE account=? AND topic=?',d.topic).first())
+   requireSales([d.keywords,d.answer].every(s=>typeof s==='string'&&s.trim()&&!/[|\r\n]/.test(s))&&d.answer.length<=600&&d.keywords.length<=120)
+   body=(original.body+'\n'+d.keywords.trim()+' | '+d.answer.trim()).trim()
+  }else{
+   const old=await q('SELECT body FROM sales_backups WHERE account=? AND version=?',original.version).first()
+   requireSales(old,'Knowledge has changed. Review the latest version first.')
+   body=old.body
+  }
+  requireSales(body.length<=12000,'Knowledge is full.')
+  const result=await saveNotes(db,id,body,original.version)
+  requireSales(result,'Another edit was saved. Refresh first.')
+  if(d.action==='faq'){
+   await q('INSERT OR REPLACE INTO sales_backups VALUES(?,?,?)',original.body,result.version).run()
+   await q('DELETE FROM sales_gaps WHERE account=? AND topic=?',d.topic).run()
+  }else await q('DELETE FROM sales_backups WHERE account=?').run()
+  return {ok:true}
+ }
+ if(d.action==='catalog'){
+  requireSales(Array.isArray(d.items)&&d.items.length>0&&d.items.length<=100)
+  const statements=d.items.map(x=>{
+   requireSales(/^[a-z0-9_-]{1,32}$/i.test(x.sku)&&typeof x.title==='string'&&x.title.trim()&&x.title.length<=100&&typeof x.keywords==='string'&&x.keywords.length<=200&&Number.isSafeInteger(x.price)&&x.price>0&&x.price<=1e9&&Number.isSafeInteger(x.stock)&&x.stock>=0)
+   return q('INSERT OR REPLACE INTO sales_catalog VALUES(?,?,?,?,?,?)',x.sku,x.title.trim(),x.price,x.stock,x.keywords)
+  })
+  await db.batch(statements)
+  return {ok:true}
+ }
+ requireSales(typeof t==='string')
+ const contact=await q('SELECT * FROM sales_contacts WHERE account=? AND thread=?',t).first()
+ requireSales(contact,'Conversation unavailable.')
+ if(d.action==='history')return {messages:await rows(q('SELECT question,answer,at,state FROM messages WHERE account=? AND thread=? ORDER BY at DESC LIMIT 20',t)),events:await rows(q('SELECT kind,at,detail FROM sales_events WHERE account=? AND thread=? ORDER BY at DESC LIMIT 12',t))}
+ requireSales(contact.revision===d.revision,'The conversation changed. Refresh before updating.')
+ const fields={}
+ switch(d.action){
+ case 'memory':
+  requireSales(typeof d.memory==='string'&&d.memory.length<=500)
+  fields.memory=mask(d.memory.trim());fields.memory_at=now
+  break
+ case 'claim':fields.paused=1;fields.follow=0;break
+ case 'resume':requireSales(!contact.optout,'Customer opted out.');fields.paused=0;break
+ case 'stage':
+  requireSales(['New','Qualified','Proposal','Won','Lost'].includes(d.stage))
+  fields.stage=d.stage;fields.reason=''
+  if(['Won','Lost'].includes(d.stage))fields.follow=0
+  break
+ case 'follow':
+  requireSales(!contact.optout&&!contact.paused&&!['Won','Lost'].includes(contact.stage)&&d.consent===true&&Number.isSafeInteger(d.at)&&d.at>now&&d.at<=now+90*86400000,'Check consent, ownership and time.')
+  fields.follow=d.at;fields.consent=1;break
+ case 'cancelFollow':fields.follow=0;fields.consent=0;break
+ default:requireSales(false)
+ }
+ const updated=await sql(db,'UPDATE sales_contacts SET '+Object.keys(fields).map(k=>k+'=?').join(',')+',revision=revision+1,updated=? WHERE account=? AND thread=? AND revision=? RETURNING revision',...Object.values(fields),now,id,t,d.revision).first()
+ requireSales(updated,'Conversation changed. Refresh first.')
+ await event(db,id,t,d.action,d.stage||'').run()
+ return {ok:true}
+}

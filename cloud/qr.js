@@ -1,3 +1,4 @@
+import {receive,gap,stillOpen} from './sales.js'
 import {hash,same,random,mask,plans} from './common.js'
 import {compose} from './assistant.js'
 const sql=(e,q,...a)=>e.DB.prepare(q).bind(...a)
@@ -30,6 +31,7 @@ export async function relay(e,token,d){
  if(!host||!same(host.digest,await hash(token)))return null
  const now=Date.now()
  if(d.action==='poll'){
+  if(Math.floor(now/60000)!==Math.floor(host.seen/60000))await sql(e,'DELETE FROM sales_grants WHERE expires<?',now).run()
   if(host.seen<now-35000)await sql(e,"UPDATE qr_links SET state='reconnecting' WHERE state='connected'").run()
   await sql(e,'UPDATE qr_host SET seen=? WHERE id=1',now).run()
   await sql(e,'DELETE FROM qr_links WHERE expires>0 AND expires<?',now).run()
@@ -61,6 +63,13 @@ export async function relay(e,token,d){
  }
  if(!/^[a-f0-9]{64}$/.test(d.mid))return {}
  const mid=slot+':'+d.mid
+ if(d.action==='authorize'){
+  const grant=await sql(e,'DELETE FROM sales_grants WHERE message=? AND expires>? RETURNING revision',mid,now).first()
+  if(!grant)return {}
+  const ok=await sql(e,"SELECT 1"+join+"JOIN assistants b ON b.account=a.id JOIN messages m ON m.account=a.id JOIN sales_contacts x ON x.account=a.id AND x.thread=m.thread WHERE q.slot=? AND q.state='connected' AND b.running=1 AND m.id=? AND m.state='pending' AND x.revision=? AND x.paused=0 AND x.optout=0 AND "+live,slot,mid,grant.revision,now).first()
+  if(!ok)await sql(e,"UPDATE messages SET state='paused' WHERE id=? AND state='pending'",mid).run()
+  return {allowed:!!ok}
+ }
  if(d.action==='receipt'){
   await sql(e,"UPDATE messages SET state=? WHERE id=? AND state='pending'",d.sent===true?'sent':'failed',mid).run()
   return {}
@@ -74,9 +83,14 @@ export async function relay(e,token,d){
  const question=mask(d.text)
  const reserved=await sql(e,"INSERT OR IGNORE INTO messages SELECT ?,?,?,?,?,?,'','pending',0 WHERE (SELECT count(*) FROM messages WHERE account=? AND period=? AND state IN ('sent','pending'))<? RETURNING id",mid,c.id,thread,now,period,question,c.id,period,plans[c.plan][1]).first()
  if(!reserved)return {}
+ const contact=await receive(e.DB,c.id,thread,question,now)
+  if(contact.paused||contact.optout){await sql(e,"UPDATE messages SET state='paused' WHERE id=?",mid).run();return {}}
+  c.buyerContext=contact.memory
  const history=(await sql(e,"SELECT question,answer FROM messages WHERE account=? AND thread=? AND state='sent' AND at>? ORDER BY at DESC LIMIT 3",c.id,thread,now-86400000).all()).results.reverse().flatMap(r=>[{role:'user',content:r.question.slice(0,250)},{role:'assistant',content:r.answer.slice(0,250)}])
  const {answer}=await compose(e,c,c.persona,question,false,history)
- const allowed=(await eligible())?.revision===c.revision
+ await gap(e.DB,c.id,question,answer)
+ const allowed=(await eligible())?.revision===c.revision&&await stillOpen(e.DB,c.id,thread,contact.revision)
+ if(allowed&&d.preflight)await sql(e,"INSERT OR REPLACE INTO sales_grants VALUES(?,?,?)",mid,contact.revision,Date.now()+30000).run()
  await sql(e,'UPDATE messages SET answer=?,ms=?,state=? WHERE id=?',mask(answer),Date.now()-now,allowed?'pending':'paused',mid).run()
  return allowed?{reply:answer}:{}
 }

@@ -1,3 +1,4 @@
+import {sales} from '../../cloud/sales.js'
 import {notes,saveNotes} from '../../cloud/notes.js'
 import {relay,link as qrLink,status as qrStatus} from '../../cloud/qr.js'
 import {begin,connect,disconnect,profile,writeProfile,compose} from '../../cloud/assistant.js'
@@ -87,6 +88,9 @@ export async function onRequest(ctx){
    const c=await sql(withUsage+'WHERE a.id=?',month(),id).first()
    if(!c)return bad('Please sign in.',401)
    const client=detail(c)
+   if(route==='portal/sales'){
+    try{return json(await sales(env,client,d))}catch(err){if(err.public)return bad(err.message);throw err}
+   }
    const a=await profile(env,client,sid)
    if(route==='portal/qr'){
     if(!['start','phone','status','remove'].includes(d.action))return bad('Invalid request')

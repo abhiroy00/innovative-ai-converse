@@ -66,8 +66,8 @@ async function open(row){
    const thread=digest(slot+'|'+jid),mid=digest(thread+'|'+m.key.id)
    const task=(pending.get(thread)||Promise.resolve()).then(async()=>{
     if(!alive()||!item.running)return
-    const {reply}=await call('reply',{slot,thread,mid,text:mask(body)})
-    if(!reply)return
+    const {reply}=await call('reply',{slot,thread,mid,text:mask(body),preflight:true})
+    if(!reply||!(await call('authorize',{slot,mid})).allowed)return
     let sent=false
     try{if(alive()&&item.running){await sock.sendMessage(jid,{text:reply,linkPreview:null});sent=true}}
     finally{await call('receipt',{slot,mid,sent})}

@@ -1,3 +1,4 @@
+import {receive,gap,stillOpen} from './sales.js'
 import {configured,signupReady,bearer,compose} from './assistant.js'
 ﻿import {same,plans,mask,faq,hex} from './common.js'
 const encode=s=>new TextEncoder().encode(s)
@@ -62,10 +63,14 @@ async function incoming(env,phone,m){
  let reply=''
  let state='unknown'
  try{
+  const contact=await receive(env.DB,c.id,thread,mask(m.text.body),now)
+  if(contact.paused||contact.optout){state='paused';return}
+  c.buyerContext=contact.memory
   const history=(await statement(env,"SELECT question,answer FROM messages WHERE account=? AND thread=? AND state='sent' AND at>? ORDER BY at DESC LIMIT 3",c.id,thread,now-86400000).all()).results.reverse().flatMap(row=>[{role:'user',content:row.question.slice(0,250)},{role:'assistant',content:row.answer.slice(0,250)}])
   reply=(await compose(env,c,c.persona,m.text.body,false,history)).answer.slice(0,1500)
   const allowed=await statement(env,"SELECT a.id FROM accounts a JOIN assistants b ON b.account=a.id LEFT JOIN subscriptions s ON s.client=a.id WHERE a.id=? AND a.phone=? AND a.enabled=1 AND b.running=1 AND b.revision=? AND coalesce(s.paidUntil,a.renew)>? AND coalesce(s.pay,'manual') NOT IN ('paused','halted','cancelled','expired') AND NOT EXISTS(SELECT 1 FROM leads WHERE id=? AND json_extract(record,'$.paused')=1)",c.id,String(phone),c.revision,Date.now(),thread).first()
-  if(!allowed){state='paused';return}
+  await gap(env.DB,c.id,mask(m.text.body),reply)
+  if(!allowed||!await stillOpen(env.DB,c.id,thread,contact.revision)){state='paused';return}
   const r=await fetch('https://graph.facebook.com/'+env.META_GRAPH_VERSION+'/'+phone+'/messages',{method:'POST',headers:{Authorization:'Bearer '+access,'Content-Type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',type:'text',to:m.from,text:{body:reply}}),signal:AbortSignal.timeout(7500)})
   if(!r.ok){state='failed';return}
   const result=await r.json()
