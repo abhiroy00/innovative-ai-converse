@@ -36,3 +36,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS sales_open ON sales_quotes(account,thread) WHE
 CREATE TABLE IF NOT EXISTS sales_collections(account TEXT,quote TEXT,total INTEGER,at INTEGER,PRIMARY KEY(account,quote,total));
 CREATE TABLE IF NOT EXISTS sales_media(account TEXT PRIMARY KEY,enabled INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS sales_inbound(account TEXT,mid TEXT,at INTEGER,PRIMARY KEY(account,mid));
+CREATE TABLE IF NOT EXISTS sales_imports(account TEXT, ref TEXT, product TEXT, at INTEGER, done INTEGER DEFAULT 0, PRIMARY KEY(account,ref));
+CREATE TABLE IF NOT EXISTS sales_ads(account TEXT, thread TEXT, ad TEXT, PRIMARY KEY(account,thread));
+CREATE TABLE IF NOT EXISTS sales_daily(account TEXT, day INTEGER, chats INTEGER, sent INTEGER, issues INTEGER, PRIMARY KEY(account,day));

@@ -150,3 +150,38 @@ test('CRM suggestions prefer latest facts, explain scores and suppress stopped l
  assert.equal(insights({...lead,reason:'Payment',stage:'Qualified'}).score,100)
  assert.equal(insights({...lead,latest:'Phone [number]'}).facts.budget,'')
 })
+import {recordAd} from './cloud/sales.js'
+test('imports deduplicate by workspace and review never creates a chat',async t=>{
+ const {call,db}=setup(t)
+ const items=[{ref:'IM1',product:'Website'}]
+ assert.equal((await call('importLeads',{items})).added,1)
+ assert.equal((await call('importLeads',{items})).added,0)
+ await assert.rejects(call('importLeads',{items:[...items,{}]}))
+ await call('reviewLead',{ref:'IM1',done:true})
+ assert.equal((await call('sources')).leads[0].done,1)
+ assert.equal((await call('sources',{},'a','other')).leads.length,0)
+ assert.equal(db.prepare('select count(*) n from sales_contacts').get().n,0)
+})
+test('first ad retained, balances suppressed on stop, workspace scoped',async t=>{
+ const {call,db,env,incoming}=setup(t)
+ await incoming('quote')
+ for(const source_id of ['bad','123','456'])await recordAd(env.DB,'shop','a',{source_type:'ad',source_id})
+ db.exec("INSERT INTO sales_quotes(account,thread,id,expires,amount,status,paid) VALUES('shop','a','x',1,500,'Partial',100),('other','a','y',1,600,'Partial',400)")
+ const r=await call('sources')
+ assert.equal(r.ads[0].ad,'123')
+ assert.equal(r.ads[0].collected,100)
+ assert.equal(r.payments[0].balance,400)
+ await incoming('stop')
+ assert.equal((await call('sources')).payments.length,0)
+})
+import {snapshot} from './cloud/daily.js'
+test('daily job excludes current IST day and is repeatable',async t=>{
+ const {env,db,call}=setup(t)
+ const end=20000*86400000-19800000
+ for(const at of [end-1,end])db.prepare("INSERT INTO messages(id,account,thread,at,period,question,answer,state) VALUES(?,'shop','a',?,'p','','','sent')").run(String(at),at)
+ for(let i=0;i<2;i++)await snapshot(env.DB,end)
+ const {daily}=await call('sources')
+ assert.equal(daily.length,1)
+ assert.equal(daily[0].sent,1)
+ assert.equal((await call('sources',{},'a','other')).daily.length,0)
+})

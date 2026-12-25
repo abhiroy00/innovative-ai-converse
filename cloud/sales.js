@@ -34,6 +34,7 @@ export const event=(db,id,thread,kind,detail='')=>sql(db,'INSERT INTO sales_even
 export async function sales(env,c,d){
  const db=env.DB,id=c.id,t=d.thread,now=Date.now()
  const q=(s,...a)=>sql(db,s,id,...a)
+ if(['sources','reviewLead','importLeads'].includes(d.action))return sources(db,q,d,now)
  if(d.action==='pauseAll'){
   requireSales(d.confirm===true,'Confirm the pause first.')
   await db.batch([q("UPDATE assistants SET running=0,revision=revision+1,updated=unixepoch()*1000 WHERE account=?"),event(db,id,'','Paused workspace')])
@@ -146,4 +147,32 @@ export async function sales(env,c,d){
  requireSales(updated,'Conversation changed. Refresh first.')
  await event(db,id,t,d.action,d.action==='stage'?d.stage:'').run()
  return {ok:true}
+}
+
+export async function recordAd(db,id,thread,ref){
+ if(ref?.source_type==='ad'&&typeof ref.source_id==='string'&&/^\d{1,40}$/.test(ref.source_id))
+  await sql(db,'INSERT OR IGNORE INTO sales_ads VALUES(?,?,?)',id,thread,ref.source_id).run()
+}
+async function sources(db,q,d,now){
+ if(d.action==='importLeads'){
+  requireSales(Array.isArray(d.items)&&d.items.length>0&&d.items.length<=50,'Choose 1 to 50 enquiries.')
+  const statements=d.items.map(x=>{
+   requireSales(typeof x?.ref==='string'&&/^[\w-]{1,50}$/.test(x.ref)&&typeof x.product==='string'&&x.product.trim()&&x.product.length<=120,'Check enquiry IDs and product names.')
+   return q('INSERT OR IGNORE INTO sales_imports VALUES(?,?,?,?,0)',x.ref,mask(x.product.trim()),now)
+  })
+  const results=await db.batch(statements)
+  return {added:results.reduce((n,r)=>n+(r.meta?.changes??r.changes),0)}
+ }
+ if(d.action==='reviewLead'){
+  requireSales(typeof d.ref==='string'&&typeof d.done==='boolean')
+  await q('UPDATE sales_imports SET done=1-done WHERE account=? AND ref=? AND done=?',d.ref,+!d.done).run()
+  return {ok:true}
+ }
+ const [daily,leads,ads,payments]=await Promise.all([
+  rows(q('SELECT * FROM sales_daily WHERE account=? ORDER BY day DESC LIMIT 7')),
+  rows(q('SELECT * FROM sales_imports WHERE account=? ORDER BY done,at DESC,ref LIMIT 100')),
+  rows(q('SELECT a.ad,count(distinct a.thread) buyers,count(b.id) quotes,coalesce(sum(b.paid),0) collected FROM sales_ads a LEFT JOIN sales_quotes b ON b.account=a.account AND b.thread=a.thread WHERE a.account=? GROUP BY a.ad ORDER BY buyers DESC LIMIT 100')),
+  rows(q("SELECT b.thread,b.expires,b.amount-b.paid balance FROM sales_quotes b JOIN sales_contacts c ON c.account=b.account AND c.thread=b.thread WHERE b.account=? AND b.status IN ('Approved','Awaiting','Partial') AND b.amount>b.paid AND b.expires<=? AND c.optout=0 AND c.paused=0 AND c.stage NOT IN ('Won','Lost') ORDER BY b.expires LIMIT 100",now+86400000))
+ ])
+ return {leads,ads,payments,daily}
 }

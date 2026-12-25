@@ -1,4 +1,4 @@
-import {intent,receive,gap,stillOpen} from './sales.js'
+import {recordAd,intent,receive,gap,stillOpen} from './sales.js'
 import {reconcileQuote} from './commerce.js'
 import {configured,signupReady,bearer,compose} from './assistant.js'
 ﻿import {same,plans,mask,faq,hex} from './common.js'
@@ -75,6 +75,7 @@ async function incoming(env,phone,m){
  let state='unknown'
  try{
   const contact=await receive(env.DB,c.id,thread,mask(m.text.body),now)
+  if(!contact.optout)await recordAd(env.DB,c.id,thread,m.referral).catch(()=>console.warn("Ad attribution unavailable"))
   if(contact.paused||contact.optout){state='paused';return}
   c.buyerContext=contact.memory
   const history=(await statement(env,"SELECT question,answer FROM messages WHERE account=? AND thread=? AND state='sent' AND at>? ORDER BY at DESC LIMIT 3",c.id,thread,now-86400000).all()).results.reverse().flatMap(row=>[{role:'user',content:row.question.slice(0,250)},{role:'assistant',content:row.answer.slice(0,250)}])

@@ -101,7 +101,7 @@ function report(){
  const s=data.summary,t=data.totals
  return card('Last 24 hours','<h3>'+s.chats+' conversations · '+(s.sent||0)+' replies sent · '+(s.errors||0)+' failed or unknown</h3>'+empty('Counts reflect recorded messaging events. Open a buyer to inspect recent activity.')+actions(button('recent','Review inbox')))+
  card('Action list',data.contacts.filter(c=>hot(c)||due(c)||c.paused).map(c=>'<div class="record">'+openChat(c.thread)+(c.reason?tag(c.reason):'')+(due(c)?tag('Follow-up due',true):'')+(c.paused?tag('Paused'): '')+'</div>').join('')||empty('No open alerts.'))+
- card('All-time sales register','<h3>'+t.quotes+' quotes · '+money(t.open)+' outstanding · '+money(t.collected)+' sandbox collections</h3>'+empty('Sandbox collections are test data. Attribution is unknown without a verified campaign identifier.')+actions(button('export','Download daily report')))
+ card('All-time sales register','<h3>'+t.quotes+' quotes · '+money(t.open)+' outstanding · '+money(t.collected)+' sandbox collections</h3>'+empty('Sandbox collections are test data. See recorded ad referrals below.')+actions(button('export','Download daily report')))
 }
 function download(name,content,type){
  const a=document.createElement('a')
@@ -120,6 +120,11 @@ async function render(){
  const tab=location.hash.slice(1)||'inbox'
  document.querySelectorAll('#tabs a').forEach(a=>a.classList.toggle('active',a.hash==='#'+tab))
  $('mobileTabs').value='#'+tab
+ if(tab==='sources'||tab==='report'){
+  const s=await api('sources')
+  if(location.hash==='#'+tab)$('view').innerHTML=tab==='sources'?leadView(s):report()+sourceReport(s)
+  return
+ }
  if(tab==='safety'){
   $('view').innerHTML=empty('Checking workspace settings…')
   const safety=await api('safety')
@@ -146,6 +151,19 @@ async function refresh(){
 }
 async function handle(a,key){
  const c=contact()
+ if(a==='sampleCSV')return download('enquiries.csv','Enquiry ID,Product\nIM001,Website design\n','text/csv')
+ if(a==='importLeads'){
+  const file=$('leadFile').files[0]
+  if(!file||file.size>500000)throw Error('Choose a CSV under 500 KB.')
+  const items=parseLeads(await file.text())
+  const r=await api(a,{items})
+  await render()
+  return feedback(r.added+' added · '+(items.length-r.added)+' duplicates skipped')
+ }
+ if(a==='reviewLead'||a==='reopenLead'){
+  await api('reviewLead',{ref:key,done:a==='reviewLead'})
+  return render()
+ }
  if(a==='helpHistory'){
   const r=await api('history',{thread:key})
   const message=r.messages[0]
@@ -285,4 +303,36 @@ function safetyCenter(s){
  card('Before contacting a buyer',line('Internal reminders',c.reminders)+
  '<p>Respect opt-outs. Never message someone who asked you to stop. Confirm permission before following up.</p><p>Outside the 24-hour customer service window, WhatsApp Business Platform requires an approved template.</p><a href="https://business.whatsapp.com/policy" target="_blank" rel="noopener noreferrer">WhatsApp messaging policy ↗</a>')+
  '</div></div></section>'
+}
+
+function sourceReport({ads,payments,daily=[]}){
+ return card('Daily history · India time',daily.map(r=>'<div class="record">'+new Date(r.day).toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata'})+' · '+r.chats+' chats · '+r.sent+' sent · '+r.issues+' delivery issues</div>').join('')||empty('No scheduled reports yet. Active days appear after the daily job runs.'))+
+ card('Payment review · next 24 hours & expired',payments.map(p=>'<div class="record">'+esc(label(p.thread))+' · '+money(p.balance)+' '+tag(p.expires<=Date.now()?'Expired':'Expires soon',true)+' '+date(p.expires)+'</div>').join('')||empty('No balances need review.'))+
+ card('Meta ads · first recorded ad per buyer',ads.map(a=>'<div class="record">Ad '+esc(a.ad)+' · '+a.buyers+' buyers · '+a.quotes+' quotes · '+money(a.collected)+' sandbox collections</div>').join('')||empty('No ad referrals recorded on active Meta chats.'))+
+ empty('Up to 100 entries per list. Ad totals include all quotes for attributed buyers. No messages are sent.')
+}
+function leadView(s){
+ return '<div class="cols"><div>'+card('IndiaMART enquiries',empty('Import up to 50 rows. Only the enquiry ID and product are saved. Review in IndiaMART. Import does not grant permission to message.')+
+ '<label>CSV file<input id="leadFile" type="file" accept=".csv"></label>'+actions(button('sampleCSV','Sample CSV')+button('importLeads','Import enquiries','',true)))+
+ card('Review queue · first 100',s.leads.map(l=>'<div class="record"><strong>'+esc(l.product)+'</strong> · '+esc(l.ref)+' '+tag(l.done?'Reviewed':'New')+actions(button(l.done?'reopenLead':'reviewLead',l.done?'Reopen':'Mark reviewed',l.ref))+'</div>').join('')||empty('Import your first enquiry above.'))+'</div><div>'+sourceReport(s)+'</div></div>'
+}
+function parseLeads(text){
+ const rows=[]
+ let fields=[],value='',quoted=false
+ for(let i=0;i<=text.length;i++){
+  const ch=text[i]??'\n'
+  if(ch==='"'){
+   if(quoted&&text[i+1]==='"'){value+='"';i++}
+   else quoted=!quoted
+  }else if(!quoted&&(ch===','||ch==='\n')){
+   fields.push(value.trim());value=''
+   if(ch==='\n'){if(fields.some(Boolean))rows.push(fields);fields=[]}
+  }else value+=ch
+ }
+ if(quoted||rows.length<2)throw Error('Check the CSV format against the sample.')
+ const headers=rows.shift().map(h=>h.toLowerCase().replace(/[^a-z]/g,''))
+ const id=headers.findIndex(h=>['queryid','enquiryid','uniquerefid','uniquequeryid'].includes(h))
+ const product=headers.findIndex(h=>['product','productname','queryproductname','subject'].includes(h))
+ if(id<0||product<0)throw Error('Use Enquiry ID and Product headers.')
+ return rows.map(r=>({ref:r[id],product:r[product]}))
 }
