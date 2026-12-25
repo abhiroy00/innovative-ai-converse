@@ -1,3 +1,4 @@
+import {groupPoll,groupAction} from './groups.js'
 import {inbound} from './media.js'
 import {receive,gap,stillOpen} from './sales.js'
 import {hash,same,random,mask,plans} from './common.js'
@@ -45,7 +46,7 @@ export async function relay(e,token,d){
    if(!rows.results.length)return null
    if(host.seen<now-35000)await sql(e,"UPDATE qr_links SET state='reconnecting' WHERE state='connected' AND slot IN (SELECT slot FROM qr_restore)").run()
    await sql(e,'UPDATE qr_host SET seen=? WHERE id=1',now).run()
-   return {slots:rows.results}
+   return groupPoll(e,rows.results)
   }
   if(!restored.results.some(r=>r.slot===d.slot)||d.action==='media'||d.action==='reply'&&d.preflight!==true)return null
  }
@@ -57,10 +58,11 @@ export async function relay(e,token,d){
   await sql(e,'DELETE FROM qr_links WHERE slot IN (SELECT q.slot'+join+'WHERE NOT ('+live+'))',now).run()
   if(Math.floor(now/60000)!==Math.floor(host.seen/60000))await sql(e,"UPDATE messages SET state='unknown' WHERE thread LIKE 'qr_%' AND state='pending' AND at<?",now-180000).run()
   const rows=await sql(e,"SELECT (SELECT enabled FROM sales_media WHERE account=q.account) as media,q.slot,q.device,q.state,q.account,b.running,CASE WHEN q.state='phone' THEN q.image END AS number"+join+'LEFT JOIN assistants b ON b.account=a.id WHERE '+live,now).all()
-  return {slots:rows.results}
+  return groupPoll(e,rows.results)
  }
  const slot=d.slot
  if(!/^[a-f0-9]{64}$/.test(slot))return {}
+ if(['groupList','groupReply','groupAuthorize'].includes(d.action))return groupAction(e,d,now,join,live)
  if(d.action==='media')return inbound(e,slot,d)
  if(d.action==='lost'){
   await e.DB.batch([sql(e,'UPDATE assistants SET running=0,revision=revision+1 WHERE account=(SELECT account FROM qr_links WHERE slot=?)',slot),sql(e,'DELETE FROM qr_links WHERE slot=?',slot)])

@@ -14,18 +14,18 @@ const logger=pino({level:'silent'})
 const sessions=new Map(),pending=new Map()
 const path=slot=>{if(!/^[a-f0-9]{64}$/.test(slot))throw Error();const target=resolve(dir,slot);if(dirname(target)!==dir)throw Error();return target}
 async function call(action,body={}){
- const r=await fetch('https://innovative-ai-converse.pages.dev/api/runner',{method:'POST',redirect:'error',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({action,...body}),signal:AbortSignal.timeout(['media','reply'].includes(action)?35000:9000)})
+ const r=await fetch('https://innovative-ai-converse.pages.dev/api/runner',{method:'POST',redirect:'error',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({action,...body}),signal:AbortSignal.timeout(['media','reply','groupReply'].includes(action)?35000:9000)})
  if(!r.ok)throw Error('Cloud unavailable')
  return r.json()
 }
 async function open(row){
  const {slot}=row
- const item={media:row.media,running:row.running,device:row.device}
+ const item={groups:new Set(row.groups||[]),media:row.media,running:row.running,device:row.device}
  sessions.set(slot,item)
  const alive=()=>sessions.get(slot)===item
  const {state,saveCreds}=await useMultiFileAuthState(path(slot))
  if(row.device&&!state.creds.me){await call('lost',{slot});return}
- const sock=item.sock=makeWASocket({auth:state,logger,browser:Browsers.ubuntu('Chrome'),markOnlineOnConnect:false,syncFullHistory:false,shouldSyncHistoryMessage:()=>false,shouldIgnoreJid:id=>id.endsWith('@g.us')||id.endsWith('@broadcast')||id.endsWith('@newsletter')})
+ const sock=item.sock=makeWASocket({auth:state,logger,browser:Browsers.ubuntu('Chrome'),markOnlineOnConnect:false,syncFullHistory:false,shouldSyncHistoryMessage:()=>false,shouldIgnoreJid:id=>(id.endsWith('@g.us')&&!item.groups.has(digest(slot+'|group|'+id)))||id.endsWith('@broadcast')||id.endsWith('@newsletter')})
  const since=Math.floor(Date.now()/1000)
  sock.ev.on('creds.update',()=>{if(alive())saveCreds().catch(()=>sock.end())})
  sock.ev.on('connection.update',u=>{
@@ -62,6 +62,29 @@ async function open(row){
   if(type!=='notify'||!alive()||!item.running||!item.accepted)return
   for(const m of messages){
    const jid=m.key.remoteJid,body=m.message?.conversation||m.message?.extendedTextMessage?.text
+   if(jid?.endsWith('@g.us')){
+    const gid=digest(slot+'|group|'+jid)
+    if(!item.groups.has(gid)||m.key.fromMe||!m.key.id||!body||!m.key.participant||!(Number(m.messageTimestamp)>=since)||Date.now()/1000-Number(m.messageTimestamp)>120)continue
+    const mentions=m.message?.extendedTextMessage?.contextInfo?.mentionedJid||[]
+    const normalize=id=>id?.replace(/:\d+@/,'@')
+    const own=[sock.user.id,sock.user.lid,state.creds.me?.lid].filter(Boolean).map(normalize)
+    if(!mentions.some(id=>own.includes(normalize(id)))||own.includes(normalize(m.key.participant)))continue
+    const text=body.replace(/@\d+/g,'').trim()
+    if(!text||text.length>1000)continue
+    const mid=digest(gid+'|'+m.key.participant+'|'+m.key.id)
+    ;(async()=>{
+     const {reply}=await call('groupReply',{slot,gid,mid,text:mask(text),mentioned:true})
+     if(!reply||!(await call('groupAuthorize',{slot,gid,mid})).allowed)return
+     let sent=false
+     try{
+      if(alive()&&item.running&&item.groups.has(gid)){
+       await sock.sendMessage(jid,{text:reply,linkPreview:null},{quoted:m})
+       sent=true
+      }
+     }finally{await call('receipt',{slot,mid,sent})}
+    })().catch(()=>{})
+    continue
+   }
    const media=item.media&&(m.message?.audioMessage||m.message?.imageMessage)
    if(m.key.fromMe||!m.key.id||!/^\d+@(s\.whatsapp\.net|lid)$/.test(jid)||(!body?.trim()&&!media)||!(Number(m.messageTimestamp)>=since)||Date.now()/1000-Number(m.messageTimestamp)>120)continue
    const thread=digest(slot+'|'+jid),mid=digest(thread+'|'+m.key.id)
@@ -125,6 +148,14 @@ async function poll(){
     try{await open(row)}catch{sessions.delete(row.slot);console.warn('Pairing socket could not open')}
    }
    else{
+    item.groups=new Set(row.groups||[])
+    if(row.sync&&item.accepted&&row.sync!==item.sync){
+     item.sync=row.sync
+     item.sock.groupFetchAllParticipating().then(result=>{
+      const groups=Object.values(result).filter(g=>g.id?.endsWith('@g.us')&&!g.isCommunity&&!g.isCommunityAnnounce&&!g.announce).slice(0,500).map(g=>({gid:digest(row.slot+'|group|'+g.id),title:String(g.subject||'Group').slice(0,120)}))
+      return call('groupList',{slot:row.slot,sync:row.sync,groups})
+     }).catch(()=>{})
+    }
     item.media=row.media
     item.running=row.running
     if(item.connected&&(!item.accepted||row.state!=='connected')||item.code&&row.state==='phone'||item.image&&Date.now()-item.last>10000)publish(row.slot,item)

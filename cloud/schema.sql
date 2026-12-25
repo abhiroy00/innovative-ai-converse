@@ -41,3 +41,7 @@ CREATE TABLE IF NOT EXISTS sales_ads(account TEXT, thread TEXT, ad TEXT, PRIMARY
 CREATE TABLE IF NOT EXISTS sales_daily(account TEXT, day INTEGER, chats INTEGER, sent INTEGER, issues INTEGER, PRIMARY KEY(account,day));
 CREATE TABLE IF NOT EXISTS sales_delivery(quote TEXT PRIMARY KEY, queued INTEGER NOT NULL, digest TEXT UNIQUE, mid TEXT UNIQUE, state TEXT DEFAULT 'Queued', decision TEXT, decided INTEGER);
 CREATE TABLE IF NOT EXISTS qr_restore(slot TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS group_sync(slot TEXT PRIMARY KEY,requested INTEGER DEFAULT 0,updated INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS group_rules(slot TEXT,gid TEXT,title TEXT,enabled INTEGER DEFAULT 0,guide TEXT DEFAULT '',revision INTEGER DEFAULT 0,PRIMARY KEY(slot,gid));
+CREATE TABLE IF NOT EXISTS group_grants(mid TEXT PRIMARY KEY,slot TEXT,gid TEXT,revision INTEGER,expires INTEGER);
+CREATE INDEX IF NOT EXISTS group_activity ON messages(account,thread,at);

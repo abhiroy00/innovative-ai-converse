@@ -1,3 +1,4 @@
+import {settings as groupSettings} from '../../cloud/groups.js'
 import {publicQuote} from '../../cloud/quotation.js'
 import {sales} from '../../cloud/sales.js'
 import {notes,saveNotes} from '../../cloud/notes.js'
@@ -106,6 +107,10 @@ export async function onRequest(ctx){
    const c=await sql(withUsage+'WHERE a.id=?',month(),id).first()
    if(!c)return bad('Please sign in.',401)
    const client=detail(c)
+   if(route==='portal/groups'){
+    const result=await groupSettings(env,client,d)
+    return result?json(result):bad('Refresh the group list and check your settings.')
+   }
    if(route==='portal/sales'){
     try{return json(await sales(env,client,d))}catch(err){if(err.public)return bad(err.message);throw err}
    }

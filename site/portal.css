@@ -115,3 +115,9 @@
 #connectMeta{background:#c3f8bd;color:#103e35;padding:14px 20px}
 #replyPolicy{font-size:14px;color:#395d55;margin:14px 4px}
 @media(max-width:460px){#portal header .actions{width:100%;justify-content:space-between}}
+#groupList details{padding:14px 0;border-top:1px solid #dfe9e6;overflow-wrap:anywhere}
+#groupList summary{font-weight:650;cursor:pointer}
+#groupList textarea{min-height:90px;margin:12px 0}
+#groupList button{margin:4px 8px 4px 0}
+#groupStatus{font-size:.9rem;color:#346257}
+#groupCard{grid-column:1/-1;scroll-margin-top:100px}

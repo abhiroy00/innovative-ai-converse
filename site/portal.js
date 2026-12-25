@@ -57,6 +57,7 @@ function controls(){
 }
 function show({client:c,events}){
  seq++;current=c
+ if(!el('groupList').children.length)loadGroups()
  requestAnimationFrame(highlightSection)
  knowledge.init()
  el('planLine').textContent=c.plan+' · '+c.used.toLocaleString('en-IN')+' of '+c.limit.toLocaleString('en-IN')+' replies used'
@@ -238,3 +239,47 @@ function highlightSection(){
  setupLinks.forEach((link,i)=>link.classList.toggle('current',i===active))
 }
 for(const type of ['scroll','hashchange','resize','focusin'])window.addEventListener(type,highlightSection,{passive:true})
+async function loadGroups(body={}){
+ const status=el('groupStatus'),list=el('groupList'),button=el('loadGroups')
+ if(button.disabled)return
+ button.disabled=true
+ list.inert=true
+ status.textContent='Checking groups…'
+ try{
+  let r=await call('groups',body)
+  for(let i=0;r.pending&&i<15;i++){
+   status.textContent='Loading group names from your phone…'
+   await new Promise(resolve=>setTimeout(resolve,2000))
+   r=await call('groups')
+  }
+  const count=r.groups.filter(x=>x.enabled).length
+  status.textContent=!r.connected?'Connect your paired WhatsApp number to load groups.':count+' enabled · '+(r.updated?'Last loaded '+new Date(r.updated).toLocaleString():'No groups loaded yet.')
+  if(body.action==='sync'&&(!r.updated||Date.now()-r.updated>35000))status.textContent='Could not refresh groups. Check your connection and retry.'
+  list.replaceChildren()
+  for(const g of r.groups){
+   const row=document.createElement('details'),title=document.createElement('summary'),guide=document.createElement('textarea'),toggle=document.createElement('button')
+   title.textContent=(g.enabled?'ON · ':'OFF · ')+g.title+' · '+g.gid.slice(-5)
+   guide.value=g.guide
+   guide.placeholder='Public instructions and facts for this group only'
+   guide.maxLength=600
+   guide.setAttribute('aria-label','Public instructions for '+g.title)
+   toggle.type='button'
+   toggle.textContent=g.enabled?'Turn off':'Enable mentions'
+   toggle.onclick=()=>{
+    if(!g.enabled&&!confirm('Enable AI replies in '+g.title+'? Confirm members agree and these instructions are public.'))return
+    loadGroups({action:'save',gid:g.gid,revision:g.revision,guide:guide.value,enabled:!g.enabled,confirm:true})
+   }
+   row.append(title,guide,toggle)
+   if(g.enabled){
+    const save=document.createElement('button')
+    save.type='button'
+    save.textContent='Save instructions'
+    save.onclick=()=>loadGroups({action:'save',gid:g.gid,revision:g.revision,guide:guide.value,enabled:true,confirm:true})
+    row.append(save)
+   }
+   list.append(row)
+  }
+ }catch(e){status.textContent=e.message}
+ finally{button.disabled=false;list.inert=false}
+}
+el('loadGroups').onclick=()=>loadGroups({action:'sync'})
