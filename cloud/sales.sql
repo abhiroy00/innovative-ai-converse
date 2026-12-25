@@ -14,3 +14,5 @@ CREATE TABLE IF NOT EXISTS sales_catalog(account TEXT,sku TEXT,title TEXT,price 
 CREATE TABLE IF NOT EXISTS sales_backups(account TEXT PRIMARY KEY,body TEXT,version INTEGER);
 CREATE TABLE IF NOT EXISTS sales_grants(message TEXT PRIMARY KEY,revision INTEGER,expires INTEGER);
 
+CREATE UNIQUE INDEX IF NOT EXISTS sales_open ON sales_quotes(account,thread) WHERE status IN ('Draft','Approved','Creating','Awaiting','Partial');
+CREATE TABLE IF NOT EXISTS sales_collections(account TEXT,quote TEXT,total INTEGER,at INTEGER,PRIMARY KEY(account,quote,total));

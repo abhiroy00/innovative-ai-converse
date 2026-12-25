@@ -1,4 +1,5 @@
-﻿import {mask} from './common.js'
+﻿import {commerce} from './commerce.js'
+import {mask} from './common.js'
 import {notes,saveNotes} from './notes.js'
 export const sql=(db,q,...params)=>db.prepare(q).bind(...params)
 export const rows=async stmt=>(await stmt.all()).results
@@ -32,16 +33,17 @@ export async function sales(env,c,d){
  const q=(s,...a)=>sql(db,s,id,...a)
  if(d.action==='board'){
   const since=now-86400000
-  const [contacts,gaps,quotes,slots,catalog,summary,backup]=await Promise.all([
+  const [contacts,gaps,quotes,slots,catalog,summary,backup,totals]=await Promise.all([
    rows(q('SELECT * FROM sales_contacts WHERE account=? ORDER BY updated DESC LIMIT 300')),
    rows(q('SELECT * FROM sales_gaps WHERE account=? ORDER BY hits DESC LIMIT 50')),
    rows(q('SELECT * FROM sales_quotes WHERE account=? ORDER BY at DESC LIMIT 300')),
    rows(q('SELECT * FROM sales_slots WHERE account=? ORDER BY start')),
    rows(q('SELECT * FROM sales_catalog WHERE account=? ORDER BY title LIMIT 500')),
    q("SELECT count(distinct thread) as chats,sum(state='sent') as sent,sum(state in ('unknown','failed')) as errors FROM messages WHERE account=? AND at>=?",since).first(),
-   q('SELECT version FROM sales_backups WHERE account=?').first()
+   q('SELECT version FROM sales_backups WHERE account=?').first(),
+   sql(db,"SELECT count(*) as quotes,coalesce(sum(paid),0) AS collected,coalesce(sum(CASE WHEN status IN ('Approved','Partial','Awaiting') AND expires>? THEN amount-paid ELSE 0 END),0) AS open FROM sales_quotes WHERE account=?",now,id).first()
   ])
-  return {contacts,gaps,quotes,slots,catalog,summary,backup:!!backup,business:c.name,active:c.active}
+  return {contacts,gaps,quotes,slots,catalog,summary,totals,backup:!!backup,business:c.name,active:c.active}
  }
  if(d.action==='faq'||d.action==='undo'){
   const original=await notes(db,id)
@@ -95,7 +97,7 @@ export async function sales(env,c,d){
   requireSales(!contact.optout&&!contact.paused&&!['Won','Lost'].includes(contact.stage)&&d.consent===true&&Number.isSafeInteger(d.at)&&d.at>now&&d.at<=now+90*86400000,'Check consent, ownership and time.')
   fields.follow=d.at;fields.consent=1;break
  case 'cancelFollow':fields.follow=0;fields.consent=0;break
- default:requireSales(false)
+ default:return commerce(env,c,contact,d)
  }
  const updated=await sql(db,'UPDATE sales_contacts SET '+Object.keys(fields).map(k=>k+'=?').join(',')+',revision=revision+1,updated=? WHERE account=? AND thread=? AND revision=? RETURNING revision',...Object.values(fields),now,id,t,d.revision).first()
  requireSales(updated,'Conversation changed. Refresh first.')

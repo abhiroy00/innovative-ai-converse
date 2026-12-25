@@ -1,4 +1,5 @@
 import {receive,gap,stillOpen} from './sales.js'
+import {reconcileQuote} from './commerce.js'
 import {configured,signupReady,bearer,compose} from './assistant.js'
 ﻿import {same,plans,mask,faq,hex} from './common.js'
 const encode=s=>new TextEncoder().encode(s)
@@ -105,6 +106,7 @@ export async function webhook({request,env}){
     await statement(env,'UPDATE receipts SET delivery=?,updated=? WHERE provider_id=? AND updated<=?',s.status,Number(s.timestamp)*1000,s.id,Number(s.timestamp)*1000+999).run()
    }
   }
- }else if(data.payload?.subscription?.entity?.id)await reconcile(env,data.payload.subscription.entity.id)
+ }else if(data.payload?.payment_link?.entity?.id)await reconcileQuote(env,data.payload.payment_link.entity.id)
+ else if(data.payload?.subscription?.entity?.id)await reconcile(env,data.payload.subscription.entity.id)
  return new Response('OK')
 }
