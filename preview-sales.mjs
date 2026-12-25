@@ -8,7 +8,7 @@ import {receive,gap,sales} from './cloud/sales.js'
 const db=new DatabaseSync(':memory:')
 db.exec(readFileSync('cloud/schema.sql','utf8'))
 const DB={prepare(q){const s=db.prepare(q);return {bind(...a){return {first:()=>s.get(...a),run:()=>s.run(...a),all:()=>({results:s.all(...a)})}}}},batch(xs){db.exec('BEGIN');try{const res=xs.map(x=>x.run());db.exec('COMMIT');return res}catch(e){db.exec('ROLLBACK');throw e}}}
-const now=Date.now(),env={DB},client={id:'sandbox',name:'Studio preview',active:true}
+const now=Date.now(),env={DB,LOCAL_PREVIEW:true},client={id:'sandbox',name:'Studio preview',active:true}
 db.prepare("INSERT INTO accounts(id,email,name,hash,created,plan,enabled,renew) VALUES('sandbox','demo@example.test','Studio preview','unused',?,'Growth',1,?)").run(now,now+86400000)
 const cookie=crypto.randomUUID()
 db.prepare("INSERT INTO sessions VALUES(?,'sandbox',?)").run(await hash(cookie),now+86400000)

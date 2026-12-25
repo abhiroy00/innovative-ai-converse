@@ -11,7 +11,7 @@ test('admin, cloud CRM and client access are isolated',async t=>{
  const password=crypto.randomUUID()
  db.prepare("insert into accounts(id,email,name,hash,created) values('admin','owner','Owner',?,1)").run(await pass(password))
  const DB={prepare(q){const s=db.prepare(q);return {bind(...a){return {first:()=>s.get(...a),run:()=>s.run(...a),all:()=>({results:s.all(...a)})}}}},batch(stmts){return stmts.map(s=>s.run())}}
- const env={DB}
+ const env={DB,QR_TEST_MODE:'yes'}
  const origin='https://example.test'
  const call=(path,d={},cookie='',from=origin)=>onRequest({request:new Request(origin+'/api/'+path,{method:'POST',body:JSON.stringify(d),headers:{cookie,origin:from,'X-Local':'1'}}),env})
  assert.equal((await call('desk')).status,401)
@@ -66,6 +66,11 @@ test('admin, cloud CRM and client access are isolated',async t=>{
  assert.equal((await call('portal/qr',{action:'start'},key)).status,409)
  assert.equal((await (await call('portal/me',{},key)).json()).client.assistant.metaAssigned,true)
  db.prepare('UPDATE accounts SET phone=NULL WHERE email=?').run(fixture.email)
+ delete env.QR_TEST_MODE
+ assert.equal((await call('portal/qr',{action:'start'},key)).status,403)
+ assert.equal((await call('portal/qr',{action:'phone',number:'919876543210'},key)).status,403)
+ assert.equal((await runner('poll')).status,403)
+ env.QR_TEST_MODE='yes'
  const number='919876543210'
  assert.equal((await call('portal/qr',{action:'phone',number:'12'},key)).status,400)
  const pending=await (await call('portal/qr',{action:'phone',number},key)).json()
@@ -187,6 +192,14 @@ test('webhooks reject unsigned events, count one accepted message and reconcile 
  assert.equal((await post('meta',event,'wrong')).status,403)
  assert.equal((await post('meta',event,'mock1')).status,200)
  assert.equal(sent,1);assert.equal(db.prepare('SELECT state FROM messages').get().state,'sent')
+ db.prepare("UPDATE assistants SET running=0 WHERE account='tenant'").run()
+ msg.id='stop-1';msg.text.body='please stop'
+ await post('meta',event,'mock1')
+ db.prepare("UPDATE assistants SET running=1 WHERE account='tenant'").run()
+ msg.id='later-1';msg.text.body='hours'
+ await post('meta',event,'mock1')
+ assert.equal(sent,1)
+ assert.equal(db.prepare('SELECT optout FROM sales_contacts').get().optout,1)
  const {checkout}=await import('./cloud/providers.js')
  assert.equal(await checkout(env,'tenant'),true)
  assert.equal(await checkout(env,'tenant'),false)

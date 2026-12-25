@@ -112,3 +112,6 @@
 }
 @media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
 @media print{#portal #pairing{display:none!important}}
+#connectMeta{background:#c3f8bd;color:#103e35;padding:14px 20px}
+#replyPolicy{font-size:14px;color:#395d55;margin:14px 4px}
+@media(max-width:460px){#portal header .actions{width:100%;justify-content:space-between}}

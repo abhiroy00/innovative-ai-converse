@@ -1,4 +1,4 @@
-import {receive,gap,stillOpen} from './sales.js'
+import {intent,receive,gap,stillOpen} from './sales.js'
 import {reconcileQuote} from './commerce.js'
 import {configured,signupReady,bearer,compose} from './assistant.js'
 ﻿import {same,plans,mask,faq,hex} from './common.js'
@@ -45,7 +45,17 @@ async function reconcile(env,id){
 async function incoming(env,phone,m){
  if(!ready(env).meta||m.type!=='text'||!m.text?.body||!m.id||!/^\d{6,18}$/.test(m.from)||!/^\d+$/.test(phone))return
  const now=Date.now(),age=now-Number(m.timestamp)*1000
- if(!Number.isFinite(age)||age>23.9*3600000||age< -60000)return
+ if(!Number.isFinite(age)||age< -60000)return
+ const signal=intent(m.text.body)
+ if(signal==='Opted out'||signal==='Human requested'){
+  const owner=await statement(env,"SELECT id FROM accounts WHERE phone=? AND id!='admin'",String(phone)).first()
+  if(!owner)return
+  const thread='wa_'+await sign(env.META_THREAD_KEY,encode(owner.id+'|'+m.from))
+  const inserted=await statement(env,"INSERT OR IGNORE INTO messages VALUES(?,?,?,?,?,?,'','paused',0) RETURNING id",owner.id+':'+m.id,owner.id,thread,now,new Date(now+19800000).toISOString().slice(0,7),mask(m.text.body)).first()
+  if(inserted||signal==='Opted out')await receive(env.DB,owner.id,thread,mask(m.text.body),now)
+  return
+ }
+ if(age>23.9*3600000)return
  const c=await statement(env,"SELECT a.id,a.name,a.plan,a.faq,b.persona,b.revision,x.secret FROM accounts a JOIN assistants b ON b.account=a.id AND b.running=1 LEFT JOIN connections x ON x.account=a.id WHERE a.enabled=1 AND a.phone=? AND a.id!='admin' AND (x.phone IS NULL OR x.phone=a.phone)",String(phone)).first()
  if(!c)return
  const access=await bearer(env,c)
@@ -71,7 +81,7 @@ async function incoming(env,phone,m){
   reply=(await compose(env,c,c.persona,m.text.body,false,history)).answer.slice(0,1500)
   const allowed=await statement(env,"SELECT a.id FROM accounts a JOIN assistants b ON b.account=a.id LEFT JOIN subscriptions s ON s.client=a.id WHERE a.id=? AND a.phone=? AND a.enabled=1 AND b.running=1 AND b.revision=? AND coalesce(s.paidUntil,a.renew)>? AND coalesce(s.pay,'manual') NOT IN ('paused','halted','cancelled','expired') AND NOT EXISTS(SELECT 1 FROM leads WHERE id=? AND json_extract(record,'$.paused')=1)",c.id,String(phone),c.revision,Date.now(),thread).first()
   await gap(env.DB,c.id,mask(m.text.body),reply)
-  if(!allowed||!await stillOpen(env.DB,c.id,thread,contact.revision)){state='paused';return}
+  if(Date.now()-Number(m.timestamp)*1000>=86400000||!allowed||!await stillOpen(env.DB,c.id,thread,contact.revision)){state='paused';return}
   const r=await fetch('https://graph.facebook.com/'+env.META_GRAPH_VERSION+'/'+phone+'/messages',{method:'POST',headers:{Authorization:'Bearer '+access,'Content-Type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',type:'text',to:m.from,text:{body:reply}}),signal:AbortSignal.timeout(7500)})
   if(!r.ok){state='failed';return}
   const result=await r.json()

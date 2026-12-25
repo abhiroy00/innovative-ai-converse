@@ -126,8 +126,9 @@ function renderQR(q){
  const pairing=exists&&(phone||['starting','scan','failed'].includes(q.state))
  const failed=q.state==='failed'
  el('unlink').hidden=!other||a.managed
- el('privacy').hidden=!!meta
- el('scan').hidden=meta||other||exists||!current.active||!q.online
+ el('privacy').hidden=!a.qrTest||!!meta
+ el('connectMeta').hidden=!a.canLink||!current.active||a.linked||exists
+ el('scan').hidden=!a.qrTest||meta||other||exists||!current.active||!q.online
  el('byPhone').hidden=el('scan').hidden
  if(exists||!current.active||meta)el('numberForm').hidden=true
  el('cancelQR').hidden=!exists
@@ -139,6 +140,11 @@ function renderQR(q){
  skip.href=a.linked?'#knowledgeCard':'#trial'
  skip.textContent=a.linked?'Review business details →':'Try a reply without connecting →'
  el('connection').textContent=other?'Connected · '+a.number:meta?'Meta ID assigned. To use QR, ask your administrator to select WhatsApp Web under Connection method.':!current.active?'Ask your provider to activate your plan. You can test your prompt now.':!q.online?'WhatsApp host offline. Retrying automatically.':q.linked?'Connected · WhatsApp Web':failed?'Linking failed. Cancel and try again.':phone?'Phone pairing':pairing?(q.image?'Waiting for scan…':'Preparing QR…'):exists?'Reconnecting…':'Choose how to link your personal or business number.'
+ if(!a.qrTest){
+  el('connectHeading').textContent=a.linked?'WhatsApp Business connected':'WhatsApp Business'
+  el('connection').textContent=q.state==='blocked'?'Unofficial connection disabled. Unlink the old device from your phone before connecting with Meta.':a.linked?'Connected through Meta.':!current.active?'Your plan is inactive. Try a practice reply below.':a.canLink?'Continue with Meta to link your business number. Replies stay off until you enable them.':'Meta setup is pending. You can edit your answers and test them here.'
+  if(q.state==='blocked')el('cancelQR').textContent='Remove old connection'
+ }
  el('pairTitle').textContent=failed?'Please retry':phone?'Enter this code on your phone':'Scan with your phone'
  el('pairSteps').textContent=failed?'Cancel linking, then choose QR or phone number again.':'WhatsApp → Linked devices → Link a device'+(phone?' → Link with phone number instead':'')
  el('pairDigits').hidden=!q.code
@@ -149,7 +155,7 @@ function renderQR(q){
  if(q.image)el('code').src=q.image
  else el('code').removeAttribute('src')
  controls()
- if(!other)qrTimer=setTimeout(()=>qrAction('status'),pairing?2400:16000)
+ if(!other&&a.qrTest)qrTimer=setTimeout(()=>qrAction('status'),pairing?2400:16000)
 }
 async function qrAction(action,number){
  clearTimeout(qrTimer)

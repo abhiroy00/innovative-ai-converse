@@ -35,3 +35,12 @@ The local server handles sales actions with the same application routes against 
 ## Test commands
 
 Run npm test for the cloud and sales checks. Run npm run build after edits. The production build excludes preview-sales.mjs. Browser verification uses synthetic buyers only.
+
+## WhatsApp safeguards for this build
+
+Official WhatsApp Business setup is the default. Configure Meta in a staging environment with an eligible business number, enforce opt-in and staff the human handoff queue before rollout. Check https://business.whatsapp.com/policy for the current terms. No software can guarantee that WhatsApp will never restrict a number.
+
+Keep QR_TEST_MODE unset for normal use. Unofficial QR pairing, phone code generation and runner processing are blocked by default. An existing device must be logged out from WhatsApp on the phone. Deploying a block is not a remote logout. Stop any existing unofficial runner before migrating. Do not disconnect customers without approval.
+
+Incoming Meta requests such as STOP and HUMAN are processed before the reply quota check. Opt-outs block resume. Human requests pause the conversation until staff choose to resume. Reminder drafts never trigger outbound WhatsApp delivery. Outside the 24-hour service window, any future initiated messages require the appropriate approved template and permissions. Review consent, customer support coverage, message quality and account status before expanding.
+

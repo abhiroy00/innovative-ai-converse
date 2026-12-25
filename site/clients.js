@@ -12,17 +12,17 @@ async function clientManager({api,esc,money,tag,draft}){
  target.innerHTML='<div class="tiles">'+metric('Client accounts',clients.length)+metric('Access enabled',active.length)+metric('Monthly plan value',money(active.reduce((s,c)=>s+c.monthly,0)))+metric('Replies this month',count)+'</div>'+
  '<section class="card"><div class="row"><h2>Client workspaces</h2><div class="actions"><a href="/portal" target="_blank" rel="noopener">Client login ↗</a><button id="createClient">+ New client</button></div></div><p>Each account has its own login, FAQ, message history and monthly allowance. Plan value excludes setup fees and does not track cash received.</p><div id="segments" class="actions"></div><input id="findClient" placeholder="Search company or email" aria-label="Search clients"><div id="accounts" class="scroll"></div></section>'+
  '<div class="pair integration"><section class="card"><h2>Integration settings</h2>'+
- '<div class="line"><strong>WhatsApp QR host</strong>'+tag(ready.online?'Online':'Offline',!ready.online)+'</div>'+
+ '<div class="line"><strong>QR test host</strong>'+tag(ready.online?'Online':'Offline',!ready.online)+'</div>'+
  provider('Optional WhatsApp Cloud API',ready.meta,'Separate from your linked personal number')+
  provider('Razorpay · '+ready.mode,ready.billing,'Plan IDs: '+(ready.plans.join(', ')||'none'))+
  provider('Website AI',ready.ai,'Customer portals preview approved FAQ answers')+
  '<small>These checks confirm local configuration only. Live connectivity and webhooks need verification.</small></section>'+
- '<section class="card dark"><h2>Onboarding checklist</h2><p>1. Create the account and add approved FAQ replies.</p><p>2. Leave Meta phone ID blank. Set the access date, confirm billing and enable access.</p><p>3. Share the portal login privately. The client scans their own QR, writes a prompt and turns replies on.</p><a href="/portal" target="_blank" rel="noopener">Preview client sign-in ↗</a></section></div>'+
+ '<section class="card dark"><h2>Onboarding checklist</h2><p>1. Create the account and add approved FAQ replies.</p><p>2. Leave Meta phone ID blank. Set the access date, confirm billing and enable access.</p><p>3. Share the portal login privately. The client connects through Meta, writes a prompt and turns replies on.</p><a href="/portal" target="_blank" rel="noopener">Preview client sign-in ↗</a></section></div>'+
  '<dialog id="clientDialog"><form id="clientForm"><div class="row"><h2 id="clientHeading">New client</h2><button type="button" id="dismiss" class="light">Close</button></div>'+
  '<label>Company name<input name="name" maxlength="100" required></label><label>Client login email<input type="email" name="email" autocomplete="off" required></label>'+
  '<label id="clientPass">Client password<input name="password" type="password" minlength="12" maxlength="200" autocomplete="new-password"><small id="pwHelp">Use at least 12 characters. Share privately.</small></label>'+
  '<div class="pair"><label>Plan<select name="plan"><option>Starter</option><option>Growth</option><option>Business</option></select></label><label>Manual access through<input name="until" type="date" required></label></div>'+
- '<label>Connection method<select id="channel"><option value="qr">WhatsApp Web · QR code</option><option value="meta">Meta Cloud API</option></select><small id="channelHelp"></small></label><label id="metaField">Meta phone number ID<input name="phone" inputmode="numeric" pattern="[0-9]{5,30}" placeholder="ID from Meta Business Manager"></label>'+
+ '<label>Connection method<select id="channel"><option value="qr">Client connects with Meta</option><option value="meta">Meta Cloud API</option></select><small id="channelHelp"></small></label><label id="metaField">Meta phone number ID<input name="phone" inputmode="numeric" pattern="[0-9]{5,30}" placeholder="ID from Meta Business Manager"></label>'+
  '<label>Approved FAQ replies<textarea name="faq" maxlength="20000" rows="5" placeholder="hours timing | We open at 10 AM.&#10;address location | Our store is in Delhi."></textarea><small>Enter keywords, a vertical bar and the approved answer on each line. Use only this client’s content.</small></label>'+
  '<label class="toggle"><input name="enabled" type="checkbox"> Enable automated replies within the access period</label><div id="clientError" role="alert"></div><button id="saveClient">Save client</button></form></dialog>'
  const segments={
@@ -56,7 +56,7 @@ async function clientManager({api,esc,money,tag,draft}){
   $('metaField').hidden=!meta
   f.elements.phone.disabled=!meta
   f.elements.phone.required=meta
-  $('channelHelp').textContent=meta?'Use the ID issued by Meta. Never enter a mobile number here.':'The client scans a private QR in the portal. No phone number is required. This unofficial method carries account restriction risk.'
+  $('channelHelp').textContent=meta?'Use the ID issued by Meta. Never enter a mobile number here.':'The client connects an eligible WhatsApp Business number in the portal once Meta setup is ready.'
  }
  $('channel').onchange=channel
  function edit(c={}){

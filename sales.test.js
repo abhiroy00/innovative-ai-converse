@@ -101,6 +101,8 @@ test('media requires opt-in, only reviews media once and excludes unavailable pr
  db.exec("INSERT INTO assistants(account,running,updated) VALUES('shop',1,1);INSERT INTO qr_links(account,slot,state) VALUES('shop','session','connected')")
  await inbound(env,'session',audio)
  assert.equal(n,2)
+ await assert.rejects(call('enableMedia',{enabled:true,consent:true}))
+ env.QR_TEST_MODE='yes'
  await call('enableMedia',{enabled:true,consent:true})
  await inbound(env,'session',audio)
  await inbound(env,'session',audio)
@@ -110,3 +112,7 @@ test('media requires opt-in, only reviews media once and excludes unavailable pr
  assert.equal(db.prepare('SELECT count(*) n FROM messages').get().n,0)
 })
 
+test('opt-out and human requests in English, Hindi and Hinglish',()=>{
+ for(const s of ['STOP','opt-out','mat bhejna','message band karo','मैसेज मत भेजो'])assert.equal(intent(s),'Opted out')
+ for(const s of ['human','staff se baat karni hai','इंसान से बात करनी है'])assert.equal(intent(s),'Human requested')
+})

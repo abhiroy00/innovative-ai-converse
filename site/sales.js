@@ -8,7 +8,7 @@ const button=(action,text,id='',primary=false)=>'<button type="button" class="'+
 const tag=(t,hot=false)=>'<span class="pill '+(hot?'alert':'')+'">'+esc(t)+'</span>'
 const actions=body=>'<div class="tools">'+body+'</div>'
 const empty=t=>'<p class="hint">'+esc(t)+'</p>'
-const metric=(title,v)=>'<div><small>'+esc(title)+'</small><strong>'+esc(v)+'</strong></div>'
+const metric=(title,v)=>'<button data-filter="'+({'High intent':'hot','Due now':'due','FAQ gaps':'review'})[title]+'"><small>'+esc(title)+' ↗</small><strong>'+esc(v)+'</strong></button>'
 const openChat=t=>button('open',label(t)+' ↗',t)
 let data,selected='',filter='',statusFilter='',busy=false,seq=0
 const contact=()=>data.contacts.find(c=>c.thread===selected)
@@ -33,14 +33,14 @@ function list(){
 async function inbox(){
  const c=contact()
  const left=card('Buyer inbox','<input id="find" aria-label="Search conversations" placeholder="Search messages or notes" value="'+esc(filter)+'"><select id="filter" aria-label="Filter conversations"><option value="">All conversations</option><option value="hot">High intent</option><option value="paused">Paused</option><option value="due">Due today or earlier</option></select><div id="list"></div>')
- const right=c?card(label(selected),tag(c.stage)+(c.reason?tag(c.reason,true):'')+tag(c.optout?'Opted out':c.paused?'Manual handling':'AI allowed for this chat')+
- '<p>'+esc(c.latest)+'</p>'+actions((c.optout?'':button(c.paused?'resume':'claim',c.paused?'Resume AI':'Take over chat','',true))+
+ const right=c?card(label(selected),tag(c.stage)+(c.reason?tag(c.reason,true):'')+tag(c.optout?'Opted out':c.paused?'Manual handling':'No chat pause')+
+ '<p class="bubble">'+esc(c.latest)+'</p>'+(c.optout?'<p class="warning">This buyer opted out. Do not contact them. Automatic replies are blocked.</p>':c.paused?'<p class="warning">AI replies are paused. A team member can respond in WhatsApp.</p>':'')+actions((c.optout?'':button(c.paused?'resume':'claim',c.paused?'Resume AI':'Take over chat','',true))+
  '<select id="stage" aria-label="Sales stage">'+['New','Qualified','Proposal','Won','Lost'].map(v=>'<option '+(v===c.stage?'selected':'')+'>'+v+'</option>').join('')+'</select>'+button('stage','Update stage'))+
  empty('Take over pauses automated replies for this buyer. Respond manually in WhatsApp. Updating the stage clears the lead alert.')+
  '<details><summary>Recent messages and activity</summary><div id="history">Loading…</div></details>')+
  card('Buyer memory','<p>Save only confirmed details, such as project scope, language and budget. These notes may inform future replies.</p><textarea id="memory" rows="3" maxlength="500" placeholder="e.g. Hindi, restaurant website, budget 40k">'+esc(c.memory)+'</textarea>'+actions(button('memory','Save notes','',true)+button('suggest','Use latest message')+button('forget','Delete notes')+'<small>Updated '+date(c.memory_at)+'</small>'))+
  card('Next action',actions('<a href="#tasks">Follow-up →</a><a href="#quotes">Create quote →</a><a href="#calendar">Book a slot →</a>')):
- card('Ready for enquiries',empty('New conversations appear after linking and activating your assistant. You can set up the catalogue now.'))
+ card('Buyer details',empty(data.contacts.length?'Choose a buyer in the inbox. Clear filters to see all conversations.':'New conversations appear after linking and activating your assistant. You can set up the catalogue now.'))
  $('view').innerHTML='<div class="cols"><div>'+left+'</div><div id="detail">'+right+'</div></div>'
  list()
  $('filter').value=statusFilter
@@ -88,7 +88,7 @@ function media(){
  return '<div class="cols">'+card('Add or update an item','<label>SKU<input id="code" placeholder="WEB01"></label><label>Product or service<input id="title"></label><label>Rate in INR<input type="number" min="0.01" step="0.01" id="price"></label><label>Stock or service capacity<input id="stock" type="number" min="0"></label><label>Search tags<input id="tags" placeholder="blue leather sofa"></label>'+actions(button('catalog','Save rate','',true))+empty('Reuse a SKU to update it. Set stock to zero to hide an item from matches.'))+
  card('Voice notes & product photos',empty('Review only. AI receives the file for processing. QR transcripts and product tags are stored for review. No media reply is sent. Confirm permission before enabling or uploading.')+
  '<label><input id="permission" type="checkbox">I have permission to process this media.</label>'+
- actions(button('enableMedia',data.media?'Disable incoming QR media':'Enable incoming QR media'))+
+ (data.qrTest?actions(button('enableMedia',data.media?'Disable incoming QR media':'Enable incoming QR media')):'')+
  '<input type="file" id="upload" aria-label="Photo or audio" accept="image/jpeg,audio/ogg,audio/wav,audio/webm,audio/mp4">'+empty('JPEG, OGG, WAV, WebM or M4A up to 1 MB. Vision requires an enabled model.')+
  actions(button('media','Analyse file','',true))+'<label>Catalogue search<input id="query"></label>'+actions(button('search','Find similar items'))+'<div id="analysis" role="status"></div>')+'</div>'+card('Rate card',itemList(data.catalog)||empty('No items yet.'))
 }
@@ -114,6 +114,7 @@ async function render(){
  if(!data)return
  const tab=location.hash.slice(1)||'inbox'
  document.querySelectorAll('#tabs a').forEach(a=>a.classList.toggle('active',a.hash==='#'+tab))
+ $('mobileTabs').value='#'+tab
  const pages={tasks,quotes,calendar,media,review,report}
  if(!Object.hasOwn(pages,tab))return inbox()
  $('view').innerHTML=pages[tab]()
@@ -125,6 +126,8 @@ async function refresh(){
  data=result
  $('changes').hidden=true
  if(!contact())selected=data.contacts[0]?.thread||''
+ $('mode').hidden=false
+ $('mode').textContent=data.preview?'Practice workspace · Sample buyers only · No messages or payments leave this demo.':'Internal workspace · Follow-ups are reminders only. Customers can request a person or opt out.'
  $('workspace').textContent=data.business
  $('summary').textContent=(data.active?'Active':'Inactive')+' · Latest '+data.contacts.length+' chats · Updated '+date(Date.now())
  $('metrics').innerHTML=metric('High intent',data.contacts.filter(hot).length)+metric('Due now',data.contacts.filter(due).length)+metric('FAQ gaps',data.gaps.length)
@@ -136,7 +139,7 @@ async function handle(a,key){
   selected=key||selected
   if(!contact()&&key){selected=data.contacts[0]?.thread||'';throw Error('This chat is outside the latest 300 conversations.')}
   if(location.hash!=='#inbox')location.hash='inbox'
-  else await inbox()
+  else {await inbox();if(innerWidth<751)$('detail')?.scrollIntoView({block:'start'})}
   return
  }
  if(a==='suggest'){
@@ -154,6 +157,7 @@ async function handle(a,key){
  }
  const d={thread:selected,revision:c?.revision}
  if(['forget','claim','resume','void','approve','payment','undo','cancelSlot','faq'].includes(a)&&!confirm('Confirm this change for '+(a==='faq'||a==='undo'?data.business:label(selected))+'?'))return
+ if(a==='resume'&&c.optout)return
  if(a==='forget'){a='memory';d.memory=''}
  else if(a==='memory')d.memory=$('memory').value
  if(a==='stage')d.stage=$('stage').value
@@ -186,9 +190,18 @@ async function handle(a,key){
 async function run(fn){
  if(busy)return
  busy=true;feedback()
- $('view').inert=true;$('tabs').inert=true
+ $('view').inert=true;$('tabs').inert=true;$('mobileTabs').disabled=true
  try{await fn()}catch(e){feedback(e.message||'Please retry.',true)}
- finally{busy=false;$('view').inert=false;$('tabs').inert=false}
+ finally{busy=false;$('view').inert=false;$('tabs').inert=false;$('mobileTabs').disabled=false}
+}
+$('metrics').onclick=e=>{
+ const key=e.target.closest('button')?.dataset.filter
+ if(!key||busy)return
+ if(key==='review'){location.hash='review';return}
+ statusFilter=key;filter=''
+ selected=data.contacts.find(key==='hot'?hot:due)?.thread||''
+ if(location.hash==='#inbox')run(inbox)
+ else location.hash='inbox'
 }
 $('view').onclick=e=>{
  const b=e.target.closest('[data-action]')
@@ -203,5 +216,7 @@ setInterval(async()=>{
   if(pulse.last>last||Number(pulse.due)!==data.contacts.filter(due).length||data.contacts.some(c=>c.follow&&c.follow<=Date.now()&&c.follow>Date.now()-31000))$('changes').hidden=false
  }catch{}
 },30000)
+for(const link of document.querySelectorAll('#tabs a'))$('mobileTabs').add(new Option(link.textContent,link.hash))
+$('mobileTabs').onchange=e=>{location.hash=e.target.value}
 window.onhashchange=()=>{feedback();render().catch(e=>feedback(e.message,true))}
 run(refresh)

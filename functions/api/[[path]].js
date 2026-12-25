@@ -95,6 +95,7 @@ export async function onRequest(ctx){
    if(route==='portal/qr'){
     if(!['start','phone','status','remove'].includes(d.action))return bad('Invalid request')
     const starting=['start','phone'].includes(d.action)
+    if(starting&&!a.qrTest)return bad('Use the official WhatsApp Business connection.',403)
     if(d.action==='phone'){
      if(typeof d.number!=='string'||!/^[1-9]\d{7,14}$/.test(d.number))return bad('Enter the full WhatsApp number with country code.')
      if(!await allow(db,'pair:'+await hash(d.number),3,600000))return bad('Wait ten minutes before requesting another code.')
@@ -105,6 +106,7 @@ export async function onRequest(ctx){
     return result?json(result):bad('Check plan access and WhatsApp host status.')
    }
    if(route==='portal/link/start'){
+    if(!client.active)return bad('An active plan is required.',403)
     if(a.linked||a.qr.state!=='idle')return bad('Already connected.')
     const config=await begin(env,id,sid)
     return config?json(config):bad('WhatsApp Business connection needs administrator setup.',503)

@@ -8,8 +8,8 @@ export function requireSales(condition,msg='Check the details and try again.'){
  if(!condition)throw Object.assign(Error(msg),{public:true})
 }
 export function intent(text){
- if(/\b(stop|unsubscribe|opt out|don't message|do not contact|message mat|band karo)\b/i.test(text))return 'Opted out'
- if(/\b(human|real person|talk to (someone|agent)|agent se|owner se|insaan se|manager se)\b/i.test(text))return 'Human requested'
+ if(/\b(stop|unsubscribe|opt[ -]?out|don['’]?t (message|contact|send)|do not (message|contact|send)|no more messages|message[s]? mat|mat bhej\w*|band kar\w*)\b|बंद कर|मत भेज/i.test(text))return 'Opted out'
+ if(/\b(human|real person|talk to (someone|an? agent|agent)|agent se|owner se|insaan se|manager se|staff se)\b|इंसान से|मैनेजर से/i.test(text))return 'Human requested'
  if(/\b(no thanks|not interested|nahi chahiye|cancel)\b/i.test(text))return ''
  if(/\b(payment link|advance payment|pay now|payment karna|upi link)\b/i.test(text))return 'Payment'
  if(/\b(quotation|quote|proposal|estimate|costing)\b|कोटेशन/i.test(text))return 'Quote'
@@ -37,6 +37,7 @@ export async function sales(env,c,d){
   return analyse(env,id,d)
  }
  if(d.action==='enableMedia'){
+  requireSales(env.QR_TEST_MODE==='yes'||!d.enabled,'Incoming QR media is disabled.')
   requireSales(typeof d.enabled==='boolean'&&(!d.enabled||c.active&&d.consent===true&&env.AI))
   await q('INSERT OR REPLACE INTO sales_media VALUES(?,?)',+d.enabled).run()
   return {ok:true}
@@ -60,7 +61,7 @@ export async function sales(env,c,d){
    q('SELECT version FROM sales_backups WHERE account=?').first(),
    sql(db,"SELECT count(*) as quotes,coalesce(sum(paid),0) AS collected,coalesce(sum(CASE WHEN status IN ('Approved','Partial','Awaiting') AND expires>? THEN amount-paid ELSE 0 END),0) AS open FROM sales_quotes WHERE account=?",now,id).first(),q('SELECT enabled FROM sales_media WHERE account=?').first()
   ])
-  return {media:!!media?.enabled,contacts,gaps,quotes,slots,catalog,summary,totals,backup:!!backup,business:c.name,active:c.active}
+  return {qrTest:env.QR_TEST_MODE==='yes',preview:env.LOCAL_PREVIEW===true,media:!!media?.enabled,contacts,gaps,quotes,slots,catalog,summary,totals,backup:!!backup,business:c.name,active:c.active}
  }
  if(d.action==='faq'||d.action==='undo'){
   const original=await notes(db,id)
