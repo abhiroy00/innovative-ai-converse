@@ -1,3 +1,4 @@
+import {devices,activity} from '../../cloud/devices.js'
 import {settings as groupSettings} from '../../cloud/groups.js'
 import {publicQuote} from '../../cloud/quotation.js'
 import {sales} from '../../cloud/sales.js'
@@ -93,11 +94,19 @@ export async function onRequest(ctx){
     // One conditional write keeps concurrent login requests within the plan.
     const inserted=await sql("INSERT INTO sessions(token,account,expires) SELECT ?,id,? FROM accounts WHERE id=? AND hash=? AND (SELECT count(*) FROM sessions WHERE account=? AND expires>?) < CASE plan WHEN 'Growth' THEN ? WHEN 'Business' THEN ? ELSE ? END RETURNING account",await hash(t),now+age*1000,c.id,c.hash,c.id,now,sessionLimits.Growth,sessionLimits.Business,sessionLimits.Starter).first()
     if(!inserted)return bad('Login limit reached. Sign out on another browser or ask your admin to reset sessions. Sessions expire after 8 hours.',409)
+    await activity(db,await hash(t),request).catch(()=>{})
     if(logged)await sql('DELETE FROM sessions WHERE account=? AND token=?',id,sid).run()
    }else await sql('INSERT INTO sessions VALUES(?,?,?)',await hash(t),c.id,now+age*1000).run()
    return json(guest?await portal(c.id):{logged:true},200,cookie(key,t,age))
   }
   if(!logged)return bad('Please sign in.',401)
+  if(guest)await activity(db,sid,request).catch(()=>{})
+  if(route==='portal/devices'||route==='clients/devices'){
+   const account=guest?id:d.id
+   if(typeof account!=='string'||!account||account==='admin')return bad('Select a client.')
+   const result=await devices(db,account,sid,d)
+   return result?json(result):bad('Session unavailable. Refresh the list.',409)
+  }
   if(guest){
    if(route==='portal/logout-others'){
     await sql('DELETE FROM sessions WHERE account=? AND token<>?',id,sid).run()

@@ -99,7 +99,7 @@ el('otherSessions').onclick=async()=>{
  try{
   await call('logout-others')
   el('otherSessions').disabled=true
-  el('sessionCount').textContent='Other browsers signed out.'
+  await deviceList()
  }catch(e){el('sessionCount').textContent=e.message}
 }
 el('exit').onclick=async()=>{if(knowledge.dirty()&&!confirm('Discard unsaved business knowledge and sign out?'))return;await call('logout');knowledge.logout();location.reload()}
@@ -284,3 +284,33 @@ async function loadGroups(body={}){
  finally{button.disabled=false;list.inert=false}
 }
 el('loadGroups').onclick=()=>loadGroups({action:'sync'})
+async function deviceList(body={}){
+ const list=el('deviceList')
+ const refresh=el('refreshDevices')
+ if(refresh.disabled)return
+ refresh.disabled=true
+ list.inert=true
+ try{
+  const {sessions}=await call('devices',body)
+  el('otherSessions').disabled=sessions.length<2
+  el('sessionCount').textContent=sessions.length+' of '+current.sessionLimit+' browser sessions in use'
+  list.replaceChildren()
+  for(const session of sessions){
+   const row=document.createElement('div'),text=document.createElement('div'),title=document.createElement('strong'),time=document.createElement('small')
+   row.className='row'
+   title.textContent=session.device+(session.current?' · This browser':'')
+   time.textContent='Signed in '+new Date(session.started).toLocaleString()+' · Last active '+(session.seen?new Date(session.seen).toLocaleString():'Unknown')+' · Expires '+new Date(session.expires).toLocaleTimeString()
+   text.append(title,time);row.append(text)
+   if(!session.current){
+    const button=document.createElement('button')
+    button.type='button';button.className='light';button.textContent='Sign out'
+    button.onclick=()=>{if(confirm('Sign out '+session.device+'? WhatsApp will stay linked.'))deviceList({action:'revoke',ref:session.ref,confirm:true})}
+    row.append(button)
+   }
+   list.append(row)
+  }
+ }catch(err){list.textContent=err.message}
+ finally{list.inert=false;refresh.disabled=false}
+}
+el('refreshDevices').onclick=()=>deviceList()
+el('subscription').addEventListener('toggle',()=>{if(el('subscription').open)deviceList()})

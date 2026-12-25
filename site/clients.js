@@ -46,7 +46,7 @@ async function clientManager({api,esc,money,tag,draft}){
    const end=c.pay==='manual'?c.renew:c.paidUntil
    const checkout=ready.billing&&ready.plans.includes(c.plan)&&c.pay==='manual'
    const status=!c.enabled?'Paused':!c.active?'Inactive':c.used>=c.limit?'Limit reached':c.qr||(!c.phone||!ready.meta?'Setup needed':'Enabled')
-   return '<tr><td>'+esc(c.name)+'<small>'+esc(c.email)+'</small></td><td>'+esc(c.plan)+'<small>'+money(c.monthly)+'/mo</small></td><td>'+c.used+' / '+c.limit+'<progress max="'+c.limit+'" value="'+c.used+'"></progress></td><td>'+tag(status,status!=='Enabled')+'<small>'+(end?new Date(end).toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata'}):'Pending')+'</small></td><td>'+esc(c.pay)+(checkout?'<br><button class="link" data-pay="'+c.id+'">Create subscription</button>':c.link&&c.pay==='created'?'<br><a href="'+esc(c.link)+'" target="_blank" rel="noopener">Checkout ↗</a>':'')+'</td><td>'+c.sessions+' / '+c.sessionLimit+' sessions'+(c.sessions?'<br><button class="link" data-reset="'+c.id+'">Sign out all</button>':'')+'</td><td><button class="light" data-client="'+c.id+'">Manage</button></td></tr>'
+   return '<tr><td>'+esc(c.name)+'<small>'+esc(c.email)+'</small></td><td>'+esc(c.plan)+'<small>'+money(c.monthly)+'/mo</small></td><td>'+c.used+' / '+c.limit+'<progress max="'+c.limit+'" value="'+c.used+'"></progress></td><td>'+tag(status,status!=='Enabled')+'<small>'+(end?new Date(end).toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata'}):'Pending')+'</small></td><td>'+esc(c.pay)+(checkout?'<br><button class="link" data-pay="'+c.id+'">Create subscription</button>':c.link&&c.pay==='created'?'<br><a href="'+esc(c.link)+'" target="_blank" rel="noopener">Checkout ↗</a>':'')+'</td><td>'+c.sessions+' / '+c.sessionLimit+' sessions'+(c.sessions?'<br><button class="link" data-devices="'+c.id+'">Browsers</button> · <button class="link" data-reset="'+c.id+'">Sign out all</button>':'')+'</td><td><button class="light" data-client="'+c.id+'">Manage</button></td></tr>'
   }).join('')+'</tbody></table>':'<div class="empty">'+(clients.length?'No matching accounts.':'No client accounts yet. Create a draft to get started.')+'</div>'
  }
  const f=$('clientForm')
@@ -85,6 +85,39 @@ async function clientManager({api,esc,money,tag,draft}){
  $('dismiss').onclick=()=>$('clientDialog').close()
  $('accounts').onclick=async e=>{
   const d=e.target.dataset
+  if(d.devices){
+   const client=clients.find(c=>c.id===d.devices)
+   const panel=document.createElement('dialog')
+   panel.className='card'
+   const title=document.createElement('h2')
+   title.textContent=client.name+' · Active browsers'
+   const close=document.createElement('button')
+   close.textContent='Close'
+   close.onclick=()=>panel.close()
+   panel.append(title,close)
+   panel.onclose=()=>panel.remove()
+   target.append(panel)
+   panel.showModal()
+   try{
+    const result=await api('clients/devices',{id:client.id})
+    for(const x of result.sessions){
+     const line=document.createElement('p'),off=document.createElement('button')
+     line.textContent=x.device+' · Signed in '+new Date(x.started).toLocaleString()+' · Last active '+(x.seen?new Date(x.seen).toLocaleString():'Unknown')+' '
+     off.textContent='Sign out'
+     off.onclick=async()=>{
+      if(!confirm('Sign out this browser for '+client.name+'? WhatsApp stays linked.'))return
+      try{
+       await api('clients/devices',{id:client.id,action:'revoke',ref:x.ref,confirm:true})
+       panel.close()
+       await clientManager({api,esc,money,tag})
+      }catch(err){alert(err.message)}
+     }
+     line.append(off);panel.append(line)
+    }
+    if(!result.sessions.length)panel.append('No active browsers.')
+   }catch(err){panel.close();alert(err.message)}
+   return
+  }
   if(d.reset&&confirm('Sign this client out of every browser? Their WhatsApp link and automation stay unchanged. Change their password too if it was shared.')){
    try{await api('clients/reset-sessions',{id:d.reset,confirm:true});await clientManager({api,esc,money,tag})}
    catch(err){alert(err.message)}

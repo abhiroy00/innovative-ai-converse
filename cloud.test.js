@@ -285,6 +285,22 @@ test('15 concurrent client logins respect plan limits and revocation',async t=>{
   const account=(await (await call('portal/me',{},keys[0])).json()).client
   assert.equal(account.sessions,n)
   assert.equal(account.sessionLimit,n)
+  const list=(await (await call('portal/devices',{},keys[0])).json()).sessions
+  assert.equal(list.length,n)
+  assert.ok(list.every(x=>x.seen&&x.device&&!x.token))
+  const revoke={action:'revoke',confirm:true,ref:list.find(x=>x.current).ref}
+  assert.equal((await call('portal/devices',revoke,keys[0])).status,409)
+  assert.equal((await call('clients/devices',{...revoke,id:plan},keys[0])).status,401)
+  if(n>1){
+   revoke.ref=list.find(x=>!x.current).ref
+   assert.equal((await call('clients/devices',{...revoke,id:'Starter'},admin)).status,409)
+   const adminMode=n===3
+   assert.equal((await call(adminMode?'clients/devices':'portal/devices',{...revoke,id:plan},adminMode?admin:keys[0])).status,200)
+   assert.equal((await call('portal/devices',revoke,keys[0])).status,409)
+   const active=await Promise.all(keys.map(async k=>(await call('portal/me',{},k)).ok))
+   assert.equal(active.filter(Boolean).length,n-1)
+   assert.equal(active[0],true)
+  }
   assert.equal((await call('clients/reset-sessions',{id:plan,confirm:true},keys[0])).status,401)
   await call('portal/logout-others',{},keys[0])
   for(const k of keys.slice(1))assert.equal((await call('portal/me',{},k)).status,401)
