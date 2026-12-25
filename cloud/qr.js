@@ -1,3 +1,4 @@
+import {vault} from './vault.js'
 import {groupPoll,groupAction} from './groups.js'
 import {inbound} from './media.js'
 import {receive,gap,stillOpen} from './sales.js'
@@ -38,6 +39,7 @@ export async function relay(e,token,d){
  const host=await sql(e,'SELECT digest,seen FROM qr_host WHERE id=1').first()
  if(!host||!same(host.digest,await hash(token)))return null
  const now=Date.now()
+ if(d.action==='vault')return vault(e,d)
  if(e.QR_TEST_MODE!=='yes'&&d.action!=='receipt'){
   const restored=await sql(e,"SELECT q.slot FROM qr_links q JOIN qr_restore r ON q.slot=r.slot WHERE q.device IS NOT NULL AND q.expires=0").all()
   if(!restored.results.length)return null

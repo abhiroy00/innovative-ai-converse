@@ -359,3 +359,31 @@ test('price, currency and time units must match the supplied facts',()=>{
  assert.equal(ungrounded('INR 20000 in 5 din',facts),false)
  for(const text of ['$20000','₹5','5 hours','5% discount','₹20 lakh'])assert.equal(ungrounded(text,facts),true)
 })
+import {vault} from './cloud/vault.js'
+import {snapshot,restore,startVault} from './runner/vault.js'
+import {mkdtempSync,writeFileSync,rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+test('encrypted runner state restores after restart and blocks competing owners',async t=>{
+ const db=new DatabaseSync(':memory:')
+ const root=mkdtempSync(join(tmpdir(),'ias-test-'))
+ t.after(()=>{db.close();rmSync(root,{recursive:true,force:true})})
+ db.exec(readFileSync('./cloud/schema.sql','utf8'))
+ const DB={prepare(s){const p=db.prepare(s);return {bind(...a){return {first:()=>p.get(...a)}}}}}
+ const slot='a'.repeat(64), key=crypto.getRandomValues(new Uint8Array(32))
+ db.prepare("INSERT INTO qr_links(account,slot,device,expires) VALUES('a',?,'device',0)").run(slot)
+ db.prepare('INSERT INTO qr_restore VALUES(?)').run(slot)
+ const call=(_,d)=>vault({DB},d)
+ writeFileSync(join(root,'creds.json'),JSON.stringify({me:'sample pairing'}))
+ const first=await startVault(call,slot,key,root,true)
+ try{
+  await first.persist()
+  await assert.rejects(startVault(call,slot,key,join(root,'copy')),/busy/)
+  const {blob}=db.prepare('SELECT blob FROM runner_vault').get()
+  assert.ok(!blob.includes('sample pairing'))
+  assert.throws(()=>restore(blob,slot,Buffer.alloc(32),join(root,'wrong')))
+ }finally{await first.close()}
+ const original=snapshot(root)
+ const next=await startVault(call,slot,key,join(root,'restored'))
+ try{assert.deepEqual(snapshot(join(root,'restored')),original)}finally{await next.close()}
+})

@@ -1,0 +1,1 @@
+﻿CREATE TABLE IF NOT EXISTS runner_vault(slot TEXT PRIMARY KEY,blob TEXT,version INTEGER DEFAULT 0,owner TEXT,until_ms INTEGER DEFAULT 0);

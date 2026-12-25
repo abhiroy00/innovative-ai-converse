@@ -1,22 +1,45 @@
 import {downloadMediaMessage,makeWASocket,useMultiFileAuthState,DisconnectReason,Browsers} from '@whiskeysockets/baileys'
 import {createHmac} from 'node:crypto'
-import {readFileSync} from 'node:fs'
+import {startVault} from './vault.js'
+import {readFileSync,mkdtempSync} from 'node:fs'
 import {join,resolve,dirname} from 'node:path'
 import net from 'node:net'
 import pino from 'pino'
 import QR from 'qrcode'
 import {mask} from '../cloud/common.js'
-const dir=resolve(process.env.QR_HOME||'./.qr-private')
-const key=readFileSync(join(dir,'host.key'),'utf8').trim()
+const remote=process.env.IAS_REMOTE==='1'
+const dir=remote?mkdtempSync('/tmp/ias-'):resolve(process.env.QR_HOME||'./.qr-private')
+const key=remote?process.env.IAS_HOST_KEY:readFileSync(join(dir,'host.key'),'utf8').trim()
 if(!/^[0-9a-f]{64}$/.test(key))throw Error('Missing host configuration')
 const digest=s=>createHmac('sha256',key).update(s).digest('hex')
 const logger=pino({level:'silent'})
 const sessions=new Map(),pending=new Map()
+async function lost(slot){
+ if(process.env.PRESERVE_PAIRING==='yes'){
+  console.warn('Pairing needs review. Saved link retained.')
+  await call('state',{slot,state:'reconnecting'})
+  return
+ }
+ await call('lost',{slot})
+}
 const path=slot=>{if(!/^[a-f0-9]{64}$/.test(slot))throw Error();const target=resolve(dir,slot);if(dirname(target)!==dir)throw Error();return target}
 async function call(action,body={}){
  const r=await fetch('https://innovative-ai-converse.pages.dev/api/runner',{method:'POST',redirect:'error',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({action,...body}),signal:AbortSignal.timeout(['media','reply','groupReply'].includes(action)?35000:9000)})
  if(!r.ok)throw Error('Cloud unavailable')
  return r.json()
+}
+let vault
+if(remote){
+ const slot=process.env.IAS_SLOT
+ if(!/^[0-9a-f]{64}$/.test(slot)||!/^[0-9a-f]{64}$/.test(process.env.IAS_VAULT_KEY))throw Error('Missing vault settings')
+ vault=await startVault(call,slot,Buffer.from(process.env.IAS_VAULT_KEY,'hex'),path(slot))
+ process.once('SIGTERM',async()=>{
+  const items=[...sessions.values()]
+  sessions.clear()
+  for(const x of items)x.sock?.end()
+  await vault.close()
+  process.exit(0)
+ })
 }
 const acceptsGroup=(item,gid)=>item.all?!item.groups.has(gid):item.groups.has(gid)
 async function open(row){
@@ -24,15 +47,23 @@ async function open(row){
  const item={all:!!row.all,groups:new Set(row.groups||[]),media:row.media,running:row.running,device:row.device}
  sessions.set(slot,item)
  const alive=()=>sessions.get(slot)===item
- const {state,saveCreds}=await useMultiFileAuthState(path(slot))
- if(row.device&&!state.creds.me){await call('lost',{slot});return}
+ const auth=await useMultiFileAuthState(path(slot))
+ const {state}=auth
+ const durable=fn=>async(...args)=>{
+  const result=await fn(...args)
+  if(vault)await vault.persist().catch(()=>{console.error('Persistence failed');process.exit(1)})
+  return result
+ }
+ const saveCreds=durable(auth.saveCreds)
+ if(vault)for(const method of ['set','clear'])if(state.keys[method])state.keys[method]=durable(state.keys[method].bind(state.keys))
+ if(row.device&&!state.creds.me){await lost(slot);return}
  const sock=item.sock=makeWASocket({auth:state,logger,browser:Browsers.ubuntu('Chrome'),markOnlineOnConnect:false,syncFullHistory:false,shouldSyncHistoryMessage:()=>false,shouldIgnoreJid:id=>(id.endsWith('@g.us')&&!acceptsGroup(item,digest(slot+'|group|'+id)))||id.endsWith('@broadcast')||id.endsWith('@newsletter')})
  const since=Math.floor(Date.now()/1000)
  sock.ev.on('creds.update',()=>{if(alive())saveCreds().catch(()=>sock.end())})
  sock.ev.on('connection.update',u=>{
   if(!alive())return
   if(u.qr){
-   if(item.device){call('lost',{slot}).catch(()=>{});return}
+   if(item.device){lost(slot).catch(()=>{});return}
    if(row.number){
     if(item.requesting)return
     item.requesting=true
@@ -54,7 +85,7 @@ async function open(row){
   if(u.connection==='close'){
    sessions.delete(slot)
    const reason=u.lastDisconnect?.error?.output?.statusCode
-   if([DisconnectReason.loggedOut,DisconnectReason.badSession,DisconnectReason.connectionReplaced].includes(reason))call('lost',{slot}).catch(()=>{})
+   if([DisconnectReason.loggedOut,DisconnectReason.badSession,DisconnectReason.connectionReplaced].includes(reason))lost(slot).catch(()=>{})
    else if(reason!==DisconnectReason.restartRequired||item.device)call('state',{slot,state:'reconnecting'}).catch(()=>{})
    else if(!item.device)call('state',{slot,state:'restart'}).catch(()=>{})
   }
@@ -120,7 +151,8 @@ async function publish(slot,item){
   if(item.connected){
    const {accepted}=await call('state',{slot,state:'connected',device:item.device})
    item.accepted=accepted
-   if(!accepted)await call('lost',{slot})
+   if(accepted)console.info('WhatsApp connected and acknowledged')
+   if(!accepted)await lost(slot)
   }else if(item.code){
    await call('state',{slot,state:'code',code:item.code})
    item.last=Date.now()
@@ -133,11 +165,12 @@ async function publish(slot,item){
 async function poll(){
  let delay=4500
  try{
-  const {slots}=await call('poll',{groupMentions:true})
+  const response=await call('poll',{groupMentions:true})
+  const slots=response.slots.filter(row=>!remote||row.slot===process.env.IAS_SLOT)
   const wanted=new Set(slots.map(r=>r.slot))
   for(const [slot,item] of sessions)if(!wanted.has(slot)){
    sessions.delete(slot)
-   try{if(item.connected)await Promise.race([item.sock.logout(),new Promise(r=>setTimeout(r,2500))])}catch{}
+   try{if(!remote&&item.connected)await Promise.race([item.sock.logout(),new Promise(r=>setTimeout(r,2500))])}catch{}
    item.sock?.end()
   }
   // Keep saved credentials intact across temporary host or subscription interruptions.
