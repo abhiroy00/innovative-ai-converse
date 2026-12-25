@@ -34,7 +34,7 @@ el('compose').onclick=()=>{
 function controls(){
  const c=current,a=c.assistant
  const prompt=el('persona').value.trim()
- const steps=[a.linked,!!prompt,!!prompt&&testedPrompt===prompt,a.running]
+ const steps=[a.linked,knowledge.saved(),!!prompt,!!prompt&&testedPrompt===prompt,a.running]
  const next=steps.indexOf(false)
  document.querySelectorAll('#journey a').forEach((link,i)=>{
   link.classList.toggle('complete',!!steps[i])
@@ -57,6 +57,7 @@ function controls(){
 }
 function show({client:c,events}){
  seq++;current=c
+ knowledge.init()
  el('tier').textContent=c.plan+' · ₹'+c.monthly.toLocaleString('en-IN')
  el('usage').textContent=c.used+' / '+c.limit.toLocaleString('en-IN')
  el('meter').max=c.limit
@@ -88,7 +89,7 @@ el('login').onsubmit=async e=>{
  try{show(await call('login',{email:el('email').value,password:el('password').value}));el('login').reset()}
  catch(err){el('authError').textContent=err.message}
 }
-el('exit').onclick=async()=>{await call('logout');location.reload()}
+el('exit').onclick=async()=>{if(knowledge.dirty()&&!confirm('Discard unsaved business knowledge and sign out?'))return;await call('logout');knowledge.logout();location.reload()}
 el('persona').oninput=()=>{controls();note('')}
 for(const b of document.querySelectorAll('[data-preset]'))b.onclick=()=>{
  if(el('persona').value.trim()&&!confirm('Replace the text in the prompt box?'))return
@@ -104,7 +105,10 @@ async function save(action){
   note(action==='start'?'Auto-replies enabled.':action==='pause'?'Auto-replies paused.':'Reply style saved.')
  }catch(e){note(e.message,true)}finally{busy=false;el('persona').disabled=false;controls()}
 }
-el('toggle').onclick=()=>save(current.assistant.requested?'pause':'start')
+el('toggle').onclick=()=>{
+ if(!current.assistant.requested&&knowledge.dirty()){el('knowledgeCard').scrollIntoView();el('kbFeedback').textContent='Save your draft before activating replies.';return}
+ save(current.assistant.requested?'pause':'start')
+}
 el('save').onclick=()=>save('save')
 let qrTimer,seq=0
 function renderQR(q){
@@ -144,7 +148,7 @@ async function qrAction(action,number){
  clearTimeout(qrTimer)
  const request=++seq
  el('getCode').disabled=el('byPhone').disabled=el('scan').disabled=true
- el('scan').textContent=action==='start'?'Preparing QR…':'Show QR code'
+ el('scanLabel').textContent=action==='start'?'Preparing QR…':'Show QR code'
  if(action!=='status')el('qrError').textContent=''
  try{
   const q=await call('qr',{action,number})
@@ -157,7 +161,7 @@ async function qrAction(action,number){
   renderQR(q)
   if(action!=='status')note(action==='remove'?'Replies stopped. Check Linked devices on your phone to confirm removal.':'')
  }catch(e){el('qrError').textContent=e.message;qrTimer=setTimeout(()=>qrAction('status'),6000)}
- finally{el('getCode').disabled=el('byPhone').disabled=el('scan').disabled=false;el('scan').textContent='Show QR code'}
+ finally{el('getCode').disabled=el('byPhone').disabled=el('scan').disabled=false;el('scanLabel').textContent='Show QR code'}
 }
 el('byPhone').onclick=()=>{
  el('numberForm').hidden=!el('numberForm').hidden
@@ -184,10 +188,10 @@ el('try').onsubmit=async e=>{
  el('question').textContent=text;el('test').disabled=true;el('kind').textContent='AI assistant';el('answer').textContent='Writing a reply…'
  try{
   const persona=el('persona').value
-  const r=await call('preview',{text,persona})
+  const r=await call('preview',{text,persona,notes:knowledge.draft()})
   testedPrompt=r.ai?persona.trim():null
   controls()
-  el('kind').textContent=r.ai?'AI assistant · Prompt preview':'FAQ preview · Style not applied'
+  el('kind').textContent=r.ai?'AI assistant · Prompt preview':'Knowledge & FAQ preview · Style not applied'
   el('answer').textContent=r.answer
  }catch(err){el('answer').textContent=err.message}finally{el('test').disabled=false}
 }

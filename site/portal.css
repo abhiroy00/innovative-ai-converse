@@ -37,3 +37,19 @@
 #linkCard>div:last-child,#numberForm{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
 #numberForm{margin-top:12px;align-items:end}#numberForm label{margin:0;flex:1;min-width:180px}#numberForm small{width:100%}
 #pairDigits{display:block;font:700 clamp(24px,5vw,38px) monospace;letter-spacing:.09em;color:#075944;padding:14px;background:#eaf9ef;border-radius:12px;width:fit-content}
+#journey{grid-template-columns:repeat(5,minmax(0,1fr))}
+#linkCard .methods button{display:flex;align-items:center;gap:12px;padding:15px 18px;text-align:left;border-radius:15px}
+.methods button small{display:block;font-size:12px;font-weight:400;color:inherit;opacity:.9;margin-top:2px}
+#scan{background:#075745}
+#knowledgeCard{padding:26px;border-top:4px solid #13866e}
+#knowledgeCard h2{margin:5px 0}
+#knowledgeCard .eyebrow{color:#086c57;font-weight:750;font-size:11px;letter-spacing:.15em}
+.knowledgeGrid{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:28px}
+#portal #dropZone{position:relative;display:grid;justify-items:center;align-content:center;gap:8px;min-height:155px;border:1.5px dashed #60aa92;border-radius:15px;text-align:center;color:#075944;background:#edf9f3;padding:15px;cursor:pointer}
+#portal #dropZone:is(.over,:hover,:focus-within){background:#d6f6e5;outline:2px solid #0f8066}
+#kbFile{position:absolute;width:1px;height:1px;opacity:0}
+#kbBody{line-height:1.6;resize:vertical;margin-bottom:6px}
+#kbClear{border:0;color:#775040}
+#kbFeedback{max-width:60ch;font-weight:600;color:#095845}
+#knowledgeCard .disclosure{border-top:1px solid #deebe4;padding-top:15px;font-size:13px}
+@media(max-width:760px){#journey{grid-template-columns:repeat(2,minmax(0,1fr))}.knowledgeGrid{grid-template-columns:100%;gap:6px}#linkCard .methods,#linkCard .methods button{width:100%}#portal .card{padding:16px}}

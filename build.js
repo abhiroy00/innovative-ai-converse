@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import {createHash} from 'node:crypto'
 fs.mkdirSync('dist',{recursive:true})
-for(const name of ['plans.js','plans.css','index.html','admin.html','admin.js','clients.js','portal.html','portal.js','portal.css','connect.js','logo.svg','dashboard.html','desk.js','desk.css','library.json','style.css','app.js','lookup.js','search.js','knowledge.json','_headers','_redirects']){
+for(const name of ['knowledge-editor.js','plans.js','plans.css','index.html','admin.html','admin.js','clients.js','portal.html','portal.js','portal.css','connect.js','logo.svg','dashboard.html','desk.js','desk.css','library.json','style.css','app.js','lookup.js','search.js','knowledge.json','_headers','_redirects']){
  fs.copyFileSync('site/'+name,'dist/'+name)
 }
 fs.writeFileSync('dist/404.html','<a href="/">Return to Innovative AI</a>')
@@ -18,3 +18,6 @@ const cards=Object.entries(plans).map(([name,[price,limit]])=>
  <p>${limit.toLocaleString('en-IN')} replies per month</p>
  <a class="btn" href="#request">Request ${name} →</a></article>`)
 fs.writeFileSync('dist/plans.html',fs.readFileSync('site/plans.html','utf8').replace('{{plans}}',cards.join('')))
+
+for(const f of ['pdf.min.mjs','pdf.worker.min.mjs'])fs.copyFileSync('node_modules/pdfjs-dist/build/'+f,'dist/'+f)
+fs.copyFileSync('node_modules/pdfjs-dist/LICENSE','dist/pdfjs-license.txt')

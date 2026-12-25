@@ -5,5 +5,8 @@
   "scripts": {
     "test": "node --test checks.test.js cloud.test.js",
     "build": "node build.js"
+  },
+  "dependencies": {
+    "pdfjs-dist": "5.4.624"
   }
 }

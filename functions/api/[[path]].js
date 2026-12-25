@@ -1,3 +1,4 @@
+import {notes,saveNotes} from '../../cloud/notes.js'
 import {relay,link as qrLink,status as qrStatus} from '../../cloud/qr.js'
 import {begin,connect,disconnect,profile,writeProfile,compose} from '../../cloud/assistant.js'
 import {ready,webhook,checkout} from '../../cloud/providers.js'
@@ -112,11 +113,21 @@ export async function onRequest(ctx){
     await disconnect(env,id)
     return json(await portal(id))
    }
+   if(route==='portal/knowledge'){
+    if(d.action==='read')return json(await notes(db,id))
+    if(d.action!=='save'||typeof d.body!=='string'||d.body.length>12000||!Number.isSafeInteger(d.version)||d.version<0)return bad('Check your text and keep it under 12,000 characters.')
+    const result=await saveNotes(db,id,d.body.trim(),d.version)
+    return result?json(result):bad('Saved details changed in another tab. Copy your edits and reload first.',409)
+   }
    const prompt=String(d.persona??a.persona).trim()
    if(prompt.length>1400)return bad('Use at most 1,400 characters.')
    if(route==='portal/preview'){
     const text=String(d.text||'').trim().slice(0,750)
     if(!text)return bad('Enter a sample message.')
+    if(typeof d.notes==='string'){
+     if(d.notes.length>12000)return bad('Shorten the knowledge draft first.')
+     c.previewNotes=d.notes
+    }
     return json(await compose(env,c,prompt,text,true))
    }
    if(route==='portal/assistant'){
