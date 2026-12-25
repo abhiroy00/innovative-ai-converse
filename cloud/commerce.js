@@ -1,4 +1,5 @@
-﻿import {sql,requireSales as check,event} from './sales.js'
+﻿import {random,hash} from './common.js'
+import {sql,requireSales as check,event} from './sales.js'
 const day=86400000
 function merchant(env,id){
  const cfg=JSON.parse(env.SALES_TEST_MERCHANTS||'{}')[id]
@@ -56,17 +57,32 @@ export async function commerce(env,c,contact,d){
  }
  const row=await q('SELECT * FROM sales_quotes WHERE account=? AND thread=? AND id=?',d.quote).first()
  check(row,'Quote unavailable.')
+ if(d.action==='shareQuote'){
+  check(d.confirm===true&&!contact.optout&&!contact.paused&&!['Won','Lost'].includes(contact.stage))
+  const token=random()
+  check(await sql(db,"INSERT INTO sales_delivery(quote,queued,digest,state) SELECT id,?,?,'Private link' FROM sales_quotes WHERE account=? AND thread=? AND id=? AND status='Approved' AND expires>? ON CONFLICT(quote) DO UPDATE SET digest=excluded.digest WHERE sales_delivery.state='Private link' AND sales_delivery.decision IS NULL RETURNING quote",now,await hash(token),id,t,row.id,now).first(),'Refresh to check the quote status.')
+  return {token}
+ }
+ if(d.action==='queueQuote'){
+  check(d.confirm===true&&t.startsWith('wa_')&&!contact.paused&&!contact.optout&&!['Won','Lost'].includes(contact.stage),'An active Meta chat and confirmation are required.')
+  check(await sql(db,"INSERT OR IGNORE INTO sales_delivery(quote,queued) SELECT id,? FROM sales_quotes WHERE account=? AND thread=? AND id=? AND status='Approved' AND expires>? RETURNING quote",now,id,t,row.id,now).first(),'Approve the quote first or refresh its status.')
+  return {ok:true}
+ }
+ if(d.action==='unqueue'){
+  check(await q("DELETE FROM sales_delivery WHERE quote IN (SELECT id FROM sales_quotes WHERE account=? AND thread=? AND id=?) AND state='Queued' RETURNING quote",row.id).first())
+  return {ok:true}
+ }
  if(['approve','void'].includes(d.action)){
   check(d.action==='void'||row.status==='Draft'&&row.expires>now)
   const next=d.action==='approve'?'Approved':'Void'
-  check(await sql(db,"UPDATE sales_quotes SET status=? WHERE account=? AND thread=? AND id=? AND status IN ('Draft','Approved') RETURNING id",next,id,t,row.id).first())
+  check(await sql(db,"UPDATE sales_quotes SET status=? WHERE account=? AND thread=? AND id=? AND status IN ('Draft','Approved') AND NOT EXISTS(SELECT 1 FROM sales_delivery WHERE quote=sales_quotes.id AND state='Sending') RETURNING id",next,id,t,row.id).first())
   await event(db,id,t,next,row.id).run()
   return {ok:true}
  }
  if(d.action==='payment'){
   const cfg=merchant(env,id)
   check(!contact.optout&&row.expires>now+1200000&&row.status==='Approved')
-  check(await q("UPDATE sales_quotes SET status='Creating' WHERE account=? AND thread=? AND id=? AND status='Approved' RETURNING id",row.id).first())
+  check(await q("UPDATE sales_quotes SET status='Creating' WHERE account=? AND thread=? AND id=? AND status='Approved' AND NOT EXISTS(SELECT 1 FROM sales_delivery WHERE quote=sales_quotes.id AND (state IN ('Queued','Sending') OR decision='Declined')) RETURNING id",row.id).first())
   const result=await provider(cfg,'',{amount:row.amount,currency:'INR',reference_id:row.id,description:'Quote '+row.id,accept_partial:true,expire_by:Math.floor(row.expires/1000),notify:{sms:false,email:false}})
   check(/^plink_\w+$/.test(result.id)&&/^https:\/\/rzp\.io\//.test(result.short_url)&&result.reference_id===row.id)
   await sql(db,"UPDATE sales_quotes SET remote=?,url=?,status='Awaiting' WHERE account=? AND id=?",result.id,result.short_url,id,row.id).run()

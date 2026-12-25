@@ -73,7 +73,7 @@ export async function sales(env,c,d){
   const [contacts,gaps,quotes,slots,catalog,summary,backup,totals,media]=await Promise.all([
    rows(q('SELECT * FROM sales_contacts WHERE account=? ORDER BY updated DESC LIMIT 300')),
    rows(q('SELECT * FROM sales_gaps WHERE account=? ORDER BY hits DESC LIMIT 50')),
-   rows(q('SELECT * FROM sales_quotes WHERE account=? ORDER BY at DESC LIMIT 300')),
+   rows(q('SELECT q.*,d.state AS delivery,d.decision FROM sales_quotes q LEFT JOIN sales_delivery d ON d.quote=q.id WHERE q.account=? ORDER BY q.at DESC LIMIT 300')),
    rows(q('SELECT * FROM sales_slots WHERE account=? ORDER BY start')),
    rows(q('SELECT * FROM sales_catalog WHERE account=? ORDER BY title LIMIT 500')),
    q("SELECT count(distinct thread) as chats,sum(state='sent') as sent,sum(state in ('unknown','failed')) as errors FROM messages WHERE account=? AND at>=?",since).first(),
@@ -168,8 +168,9 @@ async function sources(db,q,d,now){
   await q('UPDATE sales_imports SET done=1-done WHERE account=? AND ref=? AND done=?',d.ref,+!d.done).run()
   return {ok:true}
  }
+ const end=Math.floor((now+19800000)/86400000)*86400000-19800000
  const [daily,leads,ads,payments]=await Promise.all([
-  rows(q('SELECT * FROM sales_daily WHERE account=? ORDER BY day DESC LIMIT 7')),
+  rows(q("SELECT CAST((at+19800000)/86400000 AS INTEGER)*86400000-19800000 AS day,count(distinct thread) chats,sum(state='sent') sent,sum(state IN ('unknown','failed')) issues FROM messages WHERE account=? AND at>=? AND at<? GROUP BY 1 ORDER BY 1 DESC",end-7*86400000,end)),
   rows(q('SELECT * FROM sales_imports WHERE account=? ORDER BY done,at DESC,ref LIMIT 100')),
   rows(q('SELECT a.ad,count(distinct a.thread) buyers,count(b.id) quotes,coalesce(sum(b.paid),0) collected FROM sales_ads a LEFT JOIN sales_quotes b ON b.account=a.account AND b.thread=a.thread WHERE a.account=? GROUP BY a.ad ORDER BY buyers DESC LIMIT 100')),
   rows(q("SELECT b.thread,b.expires,b.amount-b.paid balance FROM sales_quotes b JOIN sales_contacts c ON c.account=b.account AND c.thread=b.thread WHERE b.account=? AND b.status IN ('Approved','Awaiting','Partial') AND b.amount>b.paid AND b.expires<=? AND c.optout=0 AND c.paused=0 AND c.stage NOT IN ('Won','Lost') ORDER BY b.expires LIMIT 100",now+86400000))

@@ -1,3 +1,4 @@
+import {reserveQuote} from './quotation.js'
 import {recordAd,intent,receive,gap,stillOpen} from './sales.js'
 import {reconcileQuote} from './commerce.js'
 import {configured,signupReady,bearer,compose} from './assistant.js'
@@ -71,7 +72,7 @@ async function incoming(env,phone,m){
  AND (SELECT count(*) FROM messages WHERE account=a.id AND period=? AND state IN ('sent','pending'))<? RETURNING id`,
  mid,thread,now,period,mask(m.text.body),c.id,String(phone),c.plan,now,thread,period,plans[c.plan][1]).first()
  if(!reserved)return
- let reply=''
+ let reply='',delivery
  let state='unknown'
  try{
   const contact=await receive(env.DB,c.id,thread,mask(m.text.body),now)
@@ -79,9 +80,10 @@ async function incoming(env,phone,m){
   if(contact.paused||contact.optout){state='paused';return}
   c.buyerContext=contact.memory
   const history=(await statement(env,"SELECT question,answer FROM messages WHERE account=? AND thread=? AND state='sent' AND at>? ORDER BY at DESC LIMIT 3",c.id,thread,now-86400000).all()).results.reverse().flatMap(row=>[{role:'user',content:row.question.slice(0,250)},{role:'assistant',content:row.answer.slice(0,250)}])
-  reply=(await compose(env,c,c.persona,m.text.body,false,history)).answer.slice(0,1500)
+  delivery=await reserveQuote(env.DB,c.id,thread,m.text.body,Number(m.timestamp)*1000,mid)
+  reply=delivery?'Your quotation from '+c.name+' · View, respond or save as PDF. Keep this link private. https://innovative-ai-converse.pages.dev/quotation#'+delivery.token:(await compose(env,c,c.persona,m.text.body,false,history)).answer.slice(0,1500)
   const allowed=await statement(env,"SELECT a.id FROM accounts a JOIN assistants b ON b.account=a.id LEFT JOIN subscriptions s ON s.client=a.id WHERE a.id=? AND a.phone=? AND a.enabled=1 AND b.running=1 AND b.revision=? AND coalesce(s.paidUntil,a.renew)>? AND coalesce(s.pay,'manual') NOT IN ('paused','halted','cancelled','expired') AND NOT EXISTS(SELECT 1 FROM leads WHERE id=? AND json_extract(record,'$.paused')=1)",c.id,String(phone),c.revision,Date.now(),thread).first()
-  await gap(env.DB,c.id,mask(m.text.body),reply)
+  if(!delivery)await gap(env.DB,c.id,mask(m.text.body),reply)
   if(Date.now()-Number(m.timestamp)*1000>=86400000||!allowed||!await stillOpen(env.DB,c.id,thread,contact.revision)){state='paused';return}
   const r=await fetch('https://graph.facebook.com/'+env.META_GRAPH_VERSION+'/'+phone+'/messages',{method:'POST',headers:{Authorization:'Bearer '+access,'Content-Type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',type:'text',to:m.from,text:{body:reply}}),signal:AbortSignal.timeout(7500)})
   if(!r.ok){state='failed';return}
@@ -90,7 +92,12 @@ async function incoming(env,phone,m){
    state='sent'
    await statement(env,'INSERT OR IGNORE INTO receipts VALUES(?,?,?,?)',result.messages[0].id,mid,'accepted',Date.now()).run()
   }
- }finally{await statement(env,'UPDATE messages SET state=?,answer=?,ms=? WHERE id=?',state,mask(reply),Date.now()-now,mid).run()}
+ }finally{
+  if(delivery){
+   reply='Quotation '+delivery.id.slice(0,8)
+   await statement(env,'UPDATE sales_delivery SET state=? WHERE mid=?',state==='sent'?'Submitted':state,mid).run()
+  }
+  await statement(env,'UPDATE messages SET state=?,answer=?,ms=? WHERE id=?',state,mask(reply),Date.now()-now,mid).run()}
 }
 export async function webhook({request,env}){
  const url=new URL(request.url),meta=url.pathname==='/api/hooks/meta'

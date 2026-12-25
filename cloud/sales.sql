@@ -22,3 +22,4 @@ CREATE TABLE IF NOT EXISTS sales_inbound(account TEXT,mid TEXT,at INTEGER,PRIMAR
 CREATE TABLE IF NOT EXISTS sales_imports(account TEXT, ref TEXT, product TEXT, at INTEGER, done INTEGER DEFAULT 0, PRIMARY KEY(account,ref));
 CREATE TABLE IF NOT EXISTS sales_ads(account TEXT, thread TEXT, ad TEXT, PRIMARY KEY(account,thread));
 CREATE TABLE IF NOT EXISTS sales_daily(account TEXT, day INTEGER, chats INTEGER, sent INTEGER, issues INTEGER, PRIMARY KEY(account,day));
+CREATE TABLE IF NOT EXISTS sales_delivery(quote TEXT PRIMARY KEY, queued INTEGER NOT NULL, digest TEXT UNIQUE, mid TEXT UNIQUE, state TEXT DEFAULT 'Queued', decision TEXT, decided INTEGER);

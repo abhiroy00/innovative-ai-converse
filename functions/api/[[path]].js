@@ -1,3 +1,4 @@
+import {publicQuote} from '../../cloud/quotation.js'
 import {sales} from '../../cloud/sales.js'
 import {notes,saveNotes} from '../../cloud/notes.js'
 import {relay,link as qrLink,status as qrStatus} from '../../cloud/qr.js'
@@ -36,6 +37,10 @@ export async function onRequest(ctx){
   const raw=await request.text()
   if(raw.length>(route==='portal/sales'?1450000:40000))return bad('Request too large',413)
   const d=JSON.parse(raw),db=env.DB
+  if(route==='quotation'){
+   const quote=await publicQuote(db,d)
+   return quote?json(quote):bad('Unavailable',404)
+  }
   const sql=(q,...args)=>db.prepare(q).bind(...args)
   const rows=async(q,...args)=>(await sql(q,...args).all()).results
   const ip=(await hash(request.headers.get('CF-Connecting-IP')||'local')).slice(0,24)

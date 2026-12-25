@@ -73,13 +73,16 @@ function quotes(){
  const c=contact()
  const form=data.catalog.length?'<label>Approved rate<select id="sku">'+data.catalog.map((r,i)=>'<option value="'+i+'">'+esc(r.title)+' · '+money(r.price)+' · '+r.stock+' available</option>').join('')+'</select></label><label>Quantity<input id="qty" type="number" min="1" value="1"></label><label>Scope and exclusions<textarea id="scope" maxlength="500" rows="3"></textarea></label>'+actions(button('draft','Create draft','',true)): '<a href="#media">Add catalogue rates first →</a>'
  const list=data.quotes.filter(q=>q.thread===selected)
- return card('New quotation',c?buyer()+form:empty('Select a buyer from the inbox.'))+card('Quote history',empty('Amounts are in INR. Print an approved quote to save a PDF. Test links never collect real payments.')+list.map(q=>{
+ return card('New quotation',c?buyer()+form:empty('Select a buyer from the inbox.'))+card('Quote history',empty('For active Meta chats, approve and queue a quote. It sends once when the buyer replies “send quote” or “quotation bhejo”. Submitted means accepted by Meta, not confirmed delivery. Amounts are in INR. Print an approved quote to save a PDF. Test links never collect real payments.')+list.map(q=>{
   const expired=q.expires<=Date.now(),btn=(a,l)=>button(a,l,q.id)
-  return '<div class="record">'+tag(q.status)+(expired?tag('Expired',true):'')+' '+esc(q.id.slice(0,8))+' · Valid until '+date(q.expires)+'<p>'+esc(q.description)+'</p><strong>'+money(q.amount)+' · Test balance '+money(q.amount-q.paid)+'</strong>'+actions(
+  return '<div class="record">'+tag(q.status)+(q.delivery&&q.status!=='Void'?tag(q.delivery):'')+(q.decision?tag(q.decision):'')+(expired?tag('Expired',true):'')+' '+esc(q.id.slice(0,8))+' · Valid until '+date(q.expires)+'<p>'+esc(q.description)+'</p><strong>'+money(q.amount)+' · Test balance '+money(q.amount-q.paid)+'</strong>'+actions(
   (q.status==='Draft'&&!expired?btn('approve','Approve quote'):'')+
   (['Draft','Approved'].includes(q.status)?btn('void','Void / revise'):'')+
   (!['Draft','Void'].includes(q.status)?btn('print','Print / PDF'):'')+
-  (q.status==='Approved'&&!expired?btn('payment','Create sandbox link'):'')+
+  (q.status==='Approved'&&!expired&&!c.paused&&!c.optout&&!q.decision&&(!q.delivery||q.delivery==='Private link')?btn('shareQuote',q.delivery?'Replace private link':'Create private link'):'')+
+  (q.status==='Approved'&&!expired&&!q.delivery&&c.thread.startsWith('wa_')&&!c.paused&&!c.optout?btn('queueQuote','Queue for WhatsApp'):'')+
+  (q.delivery==='Queued'&&q.status==='Approved'?btn('unqueue','Cancel queue'):'')+
+  (q.status==='Approved'&&!expired&&!['Queued','Sending'].includes(q.delivery)&&q.decision!=='Declined'?btn('payment','Create sandbox link'):'')+
   (q.remote?btn('sync','Verify payment'):'')+
   (q.url&&q.status!=='Paid'&&!expired?'<a target="_blank" rel="noopener noreferrer" href="'+esc(q.url)+'">Test checkout ↗</a>':''))+'</div>'
  }).join(''))
@@ -210,6 +213,19 @@ async function handle(a,key){
   return download('appointment.ics',['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Innovative AI//Bookings//EN','BEGIN:VEVENT','UID:'+key+'@innovativeais.com','DTSTAMP:'+stamp(Date.now()),'DTSTART:'+stamp(start),'DTEND:'+stamp(start+1800000),'SUMMARY:Meeting with '+label(key),'END:VEVENT','END:VCALENDAR',''].join('\r\n'),'text/calendar')
  }
  const d={thread:selected,revision:c?.revision}
+ if(a==='shareQuote'){
+  if(!confirm('Create a private link for '+label(selected)+'? This replaces any previous manual link. Anyone with it can view and respond once. Only share with the intended buyer.'))return
+  const r=await api(a,{...d,quote:key,confirm:true})
+  prompt('Copy this link and verify the recipient before sharing. No message was sent.',location.origin+'/quotation#'+r.token)
+  await refresh()
+  return
+ }
+ if(a==='queueQuote'||a==='unqueue'){
+  if(a==='queueQuote'&&!confirm('Send this private quotation link once when '+label(selected)+' requests it on WhatsApp? Anyone with the link can respond.'))return
+  await api(a,{...d,quote:key,confirm:true})
+  await refresh()
+  return feedback(a==='queueQuote'?'Queued for the next explicit quote request.':'Queue cancelled.')
+ }
  if(['forget','claim','resume','void','approve','payment','undo','cancelSlot','faq'].includes(a)&&!confirm('Confirm this change for '+(a==='faq'||a==='undo'?data.business:label(selected))+'?'))return
  if(a==='resume'&&c.optout)return
  if(a==='forget'){a='memory';d.memory=''}
@@ -306,7 +322,7 @@ function safetyCenter(s){
 }
 
 function sourceReport({ads,payments,daily=[]}){
- return card('Daily history · India time',daily.map(r=>'<div class="record">'+new Date(r.day).toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata'})+' · '+r.chats+' chats · '+r.sent+' sent · '+r.issues+' delivery issues</div>').join('')||empty('No scheduled reports yet. Active days appear after the daily job runs.'))+
+ return card('Daily history · India time',daily.map(r=>'<div class="record">'+new Date(r.day).toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata'})+' · '+r.chats+' chats · '+r.sent+' sent · '+r.issues+' delivery issues</div>').join('')||empty('No messages in the last seven completed days.'))+
  card('Payment review · next 24 hours & expired',payments.map(p=>'<div class="record">'+esc(label(p.thread))+' · '+money(p.balance)+' '+tag(p.expires<=Date.now()?'Expired':'Expires soon',true)+' '+date(p.expires)+'</div>').join('')||empty('No balances need review.'))+
  card('Meta ads · first recorded ad per buyer',ads.map(a=>'<div class="record">Ad '+esc(a.ad)+' · '+a.buyers+' buyers · '+a.quotes+' quotes · '+money(a.collected)+' sandbox collections</div>').join('')||empty('No ad referrals recorded on active Meta chats.'))+
  empty('Up to 100 entries per list. Ad totals include all quotes for attributed buyers. No messages are sent.')
