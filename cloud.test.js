@@ -104,13 +104,13 @@ test('admin, cloud CRM and client access are isolated',async t=>{
  assert.equal((await (await call('portal/preview',{text:'delivery',notes:'Delivery | Draft only'},key)).json()).answer,'Draft only')
  assert.equal((await (await call('portal/preview',{text:'delivery'},key)).json()).answer,'Free delivery in Jaipur.')
  const msg={slot,mid:'c'.repeat(64),thread:'d'.repeat(64),text:'hours'}
- assert.equal((await (await runner('reply',msg)).json()).reply,'[AI assistant] Open 9 to 5')
+ assert.equal((await (await runner('reply',msg)).json()).reply,'Open 9 to 5')
  assert.ok(!(await (await runner('reply',msg)).json()).reply)
  await runner('receipt',{...msg,sent:true})
  assert.equal((await (await call('portal/me',{},second)).json()).events.length,0)
  assert.equal((await (await call('portal/me',{},key)).json()).client.used,1)
  const anotherMessage={...msg,mid:'e'.repeat(64),text:'shipping'}
- assert.equal((await (await runner('reply',anotherMessage)).json()).reply,'[AI assistant] Free delivery in Jaipur.')
+ assert.equal((await (await runner('reply',anotherMessage)).json()).reply,'Free delivery in Jaipur.')
  assert.equal((await knowledge({action:'save',body:'',version:1})).status,200)
  await assistant('pause')
  assert.ok(!(await (await runner('reply',{...msg,mid:'e'.repeat(64)})).json()).reply)
@@ -160,4 +160,14 @@ test('webhooks reject unsigned events, count one accepted message and reconcile 
  assert.equal(await checkout(env,'tenant'),false)
  assert.equal((await post('razorpay',{payload:{subscription:{entity:{id:'sub_test'}}}},'mock5')).status,200)
  assert.equal(db.prepare('SELECT pay FROM subscriptions').get().pay,'active')
+})
+
+import {compose} from './cloud/assistant.js'
+test('short replies respect the previous question and omit role tags',async()=>{
+ const c={id:'test',faq:'',previewNotes:''}
+ const env={DB:{prepare:()=>({bind:()=>({first:()=>({n:1})})})},AI:{run:async()=>({response:'  [AI assistant] Delivery free hai.'})}}
+ const reply=async(text,content)=>(await compose(env,c,'Friendly',text,false,[{role:'assistant',content}])).answer
+ assert.equal(await reply('Ha','Issue hai ya services jaanni hain?'),'Ji, bataiye.')
+ assert.equal(await reply('हाँ','AI assistant'),'जी, बताइए।')
+ assert.equal(await reply('Ha','Delivery charges bataun?'),'Delivery free hai.')
 })

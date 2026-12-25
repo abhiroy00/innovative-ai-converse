@@ -78,5 +78,5 @@ export async function relay(e,token,d){
  const {answer}=await compose(e,c,c.persona,question,false,history)
  const allowed=(await eligible())?.revision===c.revision
  await sql(e,'UPDATE messages SET answer=?,ms=?,state=? WHERE id=?',mask(answer),Date.now()-now,allowed?'pending':'paused',mid).run()
- return allowed?{reply:'[AI assistant] '+answer}:{}
+ return allowed?{reply:answer}:{}
 }

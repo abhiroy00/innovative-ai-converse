@@ -50,7 +50,7 @@ function controls(){
  el('state').className='tag'+(a.running?'':' warn')
  el('toggle').textContent=a.requested?'Pause auto-replies':'Save & turn on'
  el('toggle').className=a.requested?'pause':''
- const why=!a.linked?'Link WhatsApp to activate replies.':!c.active?'Your plan is inactive. Contact the administrator.':c.used>=c.limit?'Monthly reply limit reached.':!el('persona').value.trim()?'Write a prompt to activate replies.':'Replies to new direct text messages only. Customers see an AI assistant label.'
+ const why=!a.linked?'Link WhatsApp to activate replies.':!c.active?'Your plan is inactive. Contact the administrator.':c.used>=c.limit?'Monthly reply limit reached.':!el('persona').value.trim()?'Write a prompt to activate replies.':'Replies to new direct text messages only. The assistant identifies itself when asked.'
  el('reason').textContent=why
  el('activationTitle').textContent=a.running?'Auto-replies are on':'Auto-replies are off'
  el('toggle').disabled=busy||(!a.requested&&(!a.linked||!c.active||c.used>=c.limit||!el('persona').value.trim()))
