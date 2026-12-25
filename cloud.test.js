@@ -97,6 +97,13 @@ test('admin, cloud CRM and client access are isolated',async t=>{
  const otherLogin=(await call('portal/login',fixture)).headers.get('set-cookie').split(';')[0]
  assert.ok(!(await qr('status',otherLogin)).image)
  await runner('state',{slot,state:'connected',device:'b'.repeat(64)})
+ delete env.QR_TEST_MODE
+ assert.equal((await runner('poll')).status,403)
+ db.prepare('INSERT INTO qr_restore VALUES(?)').run(slot)
+ assert.equal((await (await runner('poll')).json()).slots[0].slot,slot)
+ assert.equal((await qr('status')).linked,true)
+ assert.equal((await runner('reply',{slot})).status,403)
+ env.QR_TEST_MODE='yes'
  assert.equal((await qr('status')).linked,true)
  assert.equal((await assistant('start')).status,200)
  db.exec('DROP TABLE client_notes')

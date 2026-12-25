@@ -40,3 +40,4 @@ CREATE TABLE IF NOT EXISTS sales_imports(account TEXT, ref TEXT, product TEXT, a
 CREATE TABLE IF NOT EXISTS sales_ads(account TEXT, thread TEXT, ad TEXT, PRIMARY KEY(account,thread));
 CREATE TABLE IF NOT EXISTS sales_daily(account TEXT, day INTEGER, chats INTEGER, sent INTEGER, issues INTEGER, PRIMARY KEY(account,day));
 CREATE TABLE IF NOT EXISTS sales_delivery(quote TEXT PRIMARY KEY, queued INTEGER NOT NULL, digest TEXT UNIQUE, mid TEXT UNIQUE, state TEXT DEFAULT 'Queued', decision TEXT, decided INTEGER);
+CREATE TABLE IF NOT EXISTS qr_restore(slot TEXT PRIMARY KEY);

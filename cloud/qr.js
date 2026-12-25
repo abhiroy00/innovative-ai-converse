@@ -7,10 +7,15 @@ const live="a.enabled=1 AND a.phone IS NULL AND coalesce(s.paidUntil,a.renew)>? 
 const join=' FROM qr_links q JOIN accounts a ON a.id=q.account LEFT JOIN subscriptions s ON s.client=a.id '
 export async function status(e,id,sid){
  const host=await sql(e,'SELECT seen FROM qr_host WHERE id=1').first()
- const online=e.QR_TEST_MODE==='yes'&&host?.seen>Date.now()-35000
+ const freshHost=host?.seen>Date.now()-35000
+ const online=e.QR_TEST_MODE==='yes'&&freshHost
  const r=await sql(e,'SELECT * FROM qr_links WHERE account=?',id).first()
+ if(id==='admin'&&freshHost&&await sql(e,'SELECT 1 FROM qr_restore JOIN qr_links USING(slot)').first())return {online:true,state:'idle'}
  if(!r||r.expires&&r.expires<Date.now())return {online,state:'idle'}
- if(e.QR_TEST_MODE!=='yes')return {online:false,state:'blocked',linked:false}
+ if(e.QR_TEST_MODE!=='yes'){
+  if(r.device&&!r.expires&&await sql(e,'SELECT 1 FROM qr_restore WHERE slot=?',r.slot).first())return {restored:true,online:freshHost,state:r.state,linked:freshHost&&r.state==='connected'}
+  return {online:false,state:'blocked',linked:false}
+ }
  const own=r.sid===sid&&!!sid
  const fresh=online&&own&&r.updated>Date.now()-25000
  return {online,state:r.state,linked:online&&r.state==='connected',otherSession:!!r.expires&&!own,
@@ -32,7 +37,18 @@ export async function relay(e,token,d){
  const host=await sql(e,'SELECT digest,seen FROM qr_host WHERE id=1').first()
  if(!host||!same(host.digest,await hash(token)))return null
  const now=Date.now()
- if(e.QR_TEST_MODE!=='yes'&&d.action!=='receipt')return null
+ if(e.QR_TEST_MODE!=='yes'&&d.action!=='receipt'){
+  const restored=await sql(e,"SELECT q.slot FROM qr_links q JOIN qr_restore r ON q.slot=r.slot WHERE q.device IS NOT NULL AND q.expires=0").all()
+  if(!restored.results.length)return null
+  if(d.action==='poll'){
+   const rows=await sql(e,"SELECT 0 AS media,q.slot,q.device,q.state,q.account,b.running"+join+"JOIN qr_restore r ON r.slot=q.slot LEFT JOIN assistants b ON b.account=q.account WHERE q.device IS NOT NULL AND q.expires=0 AND "+live,now).all()
+   if(!rows.results.length)return null
+   if(host.seen<now-35000)await sql(e,"UPDATE qr_links SET state='reconnecting' WHERE state='connected' AND slot IN (SELECT slot FROM qr_restore)").run()
+   await sql(e,'UPDATE qr_host SET seen=? WHERE id=1',now).run()
+   return {slots:rows.results}
+  }
+  if(!restored.results.some(r=>r.slot===d.slot)||d.action==='media'||d.action==='reply'&&d.preflight!==true)return null
+ }
  if(d.action==='poll'){
   if(Math.floor(now/60000)!==Math.floor(host.seen/60000))await sql(e,'DELETE FROM sales_grants WHERE expires<?',now).run()
   if(host.seen<now-35000)await sql(e,"UPDATE qr_links SET state='reconnecting' WHERE state='connected'").run()

@@ -1,6 +1,6 @@
 import {downloadMediaMessage,makeWASocket,useMultiFileAuthState,DisconnectReason,Browsers} from '@whiskeysockets/baileys'
 import {createHmac} from 'node:crypto'
-import {readFileSync,readdirSync,rmSync} from 'node:fs'
+import {readFileSync} from 'node:fs'
 import {join,resolve,dirname} from 'node:path'
 import net from 'node:net'
 import pino from 'pino'
@@ -116,7 +116,7 @@ async function poll(){
    try{if(item.connected)await Promise.race([item.sock.logout(),new Promise(r=>setTimeout(r,2500))])}catch{}
    item.sock?.end()
   }
-  for(const name of readdirSync(dir))if(/^[a-f0-9]{64}$/.test(name)&&!wanted.has(name))rmSync(path(name),{recursive:true,force:true})
+  // Keep saved credentials intact across temporary host or subscription interruptions.
   for(const row of slots){
    const item=sessions.get(row.slot)
    if(!row.device)delay=2300
