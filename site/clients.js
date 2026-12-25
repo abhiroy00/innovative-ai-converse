@@ -42,11 +42,11 @@ async function clientManager({api,esc,money,tag,draft}){
   $('segments').innerHTML=Object.entries(segments).map(([label,match])=>'<button class="light" aria-pressed="'+(segment===label)+'" data-segment="'+label+'">'+label+' · '+clients.filter(match).length+'</button>').join('')
   const q=$('findClient').value.toLowerCase()
   const list=clients.filter(segments[segment]).filter(c=>(c.name+' '+c.email).toLowerCase().includes(q))
-  $('accounts').innerHTML=list.length?'<table><thead><tr><th>Company</th><th>Plan</th><th>Usage</th><th>Access</th><th>Billing</th><th>Manage</th></tr></thead><tbody>'+list.map(c=>{
+  $('accounts').innerHTML=list.length?'<table><thead><tr><th>Company</th><th>Plan</th><th>Usage</th><th>Access</th><th>Billing</th><th>Portal access</th><th>Manage</th></tr></thead><tbody>'+list.map(c=>{
    const end=c.pay==='manual'?c.renew:c.paidUntil
    const checkout=ready.billing&&ready.plans.includes(c.plan)&&c.pay==='manual'
    const status=!c.enabled?'Paused':!c.active?'Inactive':c.used>=c.limit?'Limit reached':c.qr||(!c.phone||!ready.meta?'Setup needed':'Enabled')
-   return '<tr><td>'+esc(c.name)+'<small>'+esc(c.email)+'</small></td><td>'+esc(c.plan)+'<small>'+money(c.monthly)+'/mo</small></td><td>'+c.used+' / '+c.limit+'<progress max="'+c.limit+'" value="'+c.used+'"></progress></td><td>'+tag(status,status!=='Enabled')+'<small>'+(end?new Date(end).toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata'}):'Pending')+'</small></td><td>'+esc(c.pay)+(checkout?'<br><button class="link" data-pay="'+c.id+'">Create subscription</button>':c.link&&c.pay==='created'?'<br><a href="'+esc(c.link)+'" target="_blank" rel="noopener">Checkout ↗</a>':'')+'</td><td><button class="light" data-client="'+c.id+'">Manage</button></td></tr>'
+   return '<tr><td>'+esc(c.name)+'<small>'+esc(c.email)+'</small></td><td>'+esc(c.plan)+'<small>'+money(c.monthly)+'/mo</small></td><td>'+c.used+' / '+c.limit+'<progress max="'+c.limit+'" value="'+c.used+'"></progress></td><td>'+tag(status,status!=='Enabled')+'<small>'+(end?new Date(end).toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata'}):'Pending')+'</small></td><td>'+esc(c.pay)+(checkout?'<br><button class="link" data-pay="'+c.id+'">Create subscription</button>':c.link&&c.pay==='created'?'<br><a href="'+esc(c.link)+'" target="_blank" rel="noopener">Checkout ↗</a>':'')+'</td><td>'+c.sessions+' / '+c.sessionLimit+' sessions'+(c.sessions?'<br><button class="link" data-reset="'+c.id+'">Sign out all</button>':'')+'</td><td><button class="light" data-client="'+c.id+'">Manage</button></td></tr>'
   }).join('')+'</tbody></table>':'<div class="empty">'+(clients.length?'No matching accounts.':'No client accounts yet. Create a draft to get started.')+'</div>'
  }
  const f=$('clientForm')
@@ -69,6 +69,7 @@ async function clientManager({api,esc,money,tag,draft}){
   for(const k of ['name','email','phone','faq','plan'])if(c[k])f.elements[k].value=c[k]
   f.elements.enabled.checked=!!c.enabled
   f.elements.until.value=new Date((c.renew||Date.now()+29*86400000)+19800000).toISOString().slice(0,10)
+  f.elements.plan.title='Changing the plan signs out all client browsers.'
   f.elements.plan.disabled=!!id&&c.pay!=='manual'
   f.elements.until.readOnly=f.elements.plan.disabled
   f.elements.password.required=!id
@@ -84,6 +85,11 @@ async function clientManager({api,esc,money,tag,draft}){
  $('dismiss').onclick=()=>$('clientDialog').close()
  $('accounts').onclick=async e=>{
   const d=e.target.dataset
+  if(d.reset&&confirm('Sign this client out of every browser? Their WhatsApp link and automation stay unchanged. Change their password too if it was shared.')){
+   try{await api('clients/reset-sessions',{id:d.reset,confirm:true});await clientManager({api,esc,money,tag})}
+   catch(err){alert(err.message)}
+   return
+  }
   if(d.client)edit(clients.find(c=>c.id===d.client))
   if(d.pay){
    const c=clients.find(c=>c.id===d.pay)

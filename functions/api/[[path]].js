@@ -3,7 +3,7 @@ import {notes,saveNotes} from '../../cloud/notes.js'
 import {relay,link as qrLink,status as qrStatus} from '../../cloud/qr.js'
 import {begin,connect,disconnect,profile,writeProfile,compose} from '../../cloud/assistant.js'
 import {ready,webhook,checkout} from '../../cloud/providers.js'
-import {hash,random,pass,same,plans,detail,faq} from '../../cloud/common.js'
+import {hash,random,pass,same,plans,sessionLimits,detail,faq} from '../../cloud/common.js'
 import {ask,allow} from '../../cloud/answer.js'
 const json=(v,status=200,headers={})=>Response.json(v,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...headers}})
 const bad=(error,status=400)=>json({error},status)
@@ -69,6 +69,7 @@ export async function onRequest(ctx){
    const c=await sql(withUsage+'WHERE a.id=? AND a.id!=?',month(),account,'admin').first()
    if(!c)return null
    const visible=detail(c)
+   visible.sessions=(await sql('SELECT count(*) n FROM sessions WHERE account=? AND expires>?',account,Date.now()).first()).n
    visible.assistant=await profile(env,visible,sid)
    delete visible.faq;delete visible.phone
    return {client:visible,events:await rows('SELECT at,state,question,answer FROM messages WHERE account=? ORDER BY at DESC LIMIT 50',account)}
@@ -79,11 +80,23 @@ export async function onRequest(ctx){
    const test=await pass(String(d.password||'').slice(0,200),c?.hash.split(':')[0]||random())
    if(!c||!same(c.hash,test)||!valid(d.password))return bad('Check your sign-in details.',401)
    const t=random(),age=28800
-   await db.batch([sql('DELETE FROM sessions WHERE expires<?',Date.now()),sql('DELETE FROM counters WHERE expiry<?',Date.now()),sql('INSERT INTO sessions VALUES(?,?,?)',await hash(t),c.id,Date.now()+age*1000)])
+   const now=Date.now()
+   await db.batch([sql('DELETE FROM sessions WHERE expires<=?',now),sql('DELETE FROM counters WHERE expiry<?',now)])
+   if(guest){
+    if(logged&&id===c.id)return json(await portal(c.id))
+    // One conditional write keeps concurrent login requests within the plan.
+    const inserted=await sql("INSERT INTO sessions(token,account,expires) SELECT ?,id,? FROM accounts WHERE id=? AND hash=? AND (SELECT count(*) FROM sessions WHERE account=? AND expires>?) < CASE plan WHEN 'Growth' THEN ? WHEN 'Business' THEN ? ELSE ? END RETURNING account",await hash(t),now+age*1000,c.id,c.hash,c.id,now,sessionLimits.Growth,sessionLimits.Business,sessionLimits.Starter).first()
+    if(!inserted)return bad('Login limit reached. Sign out on another browser or ask your admin to reset sessions. Sessions expire after 8 hours.',409)
+    if(logged)await sql('DELETE FROM sessions WHERE account=? AND token=?',id,sid).run()
+   }else await sql('INSERT INTO sessions VALUES(?,?,?)',await hash(t),c.id,now+age*1000).run()
    return json(guest?await portal(c.id):{logged:true},200,cookie(key,t,age))
   }
   if(!logged)return bad('Please sign in.',401)
   if(guest){
+   if(route==='portal/logout-others'){
+    await sql('DELETE FROM sessions WHERE account=? AND token<>?',id,sid).run()
+    return json({ok:true})
+   }
    if(route==='portal/me')return json(await portal(id))
    const c=await sql(withUsage+'WHERE a.id=?',month(),id).first()
    if(!c)return bad('Please sign in.',401)
@@ -180,11 +193,18 @@ export async function onRequest(ctx){
    await sql('INSERT OR REPLACE INTO leads VALUES(?,?,?)',k,JSON.stringify(v),Date.now()).run()
    return json({id:k,entry:v})
   }
+  if(route==='clients/reset-sessions'){
+   if(typeof d.id!=='string'||!d.id||d.id==='admin'||d.confirm!==true)return bad('Select a client first.')
+   await sql('DELETE FROM sessions WHERE account=?',d.id).run()
+   return json({ok:true})
+  }
   if(route==='clients/list'){
+   const counts=await rows('SELECT account,count(*) n FROM sessions WHERE expires>? GROUP BY account',Date.now())
    const clients=(await rows("SELECT a.*,s.pay,s.paidUntil,s.link, (SELECT count(*) FROM messages WHERE account=a.id AND period=? AND state IN ('sent','pending')) AS used FROM accounts a LEFT JOIN subscriptions s ON s.client=a.id WHERE a.id!='admin' ORDER BY created DESC LIMIT 300",month())).map(detail)
    const states=await rows("SELECT q.account,q.state,b.running FROM qr_links q LEFT JOIN assistants b ON b.account=q.account")
    const online=(await qrStatus(env,'admin',sid)).online
    for(const c of clients){
+    c.sessions=counts.find(x=>x.account===c.id)?.n||0
     const q=states.find(x=>x.account===c.id)
     if(q)c.qr=!online?'Offline':q.state==='connected'?(q.running?'Enabled':'Linked'):q.state
    }
@@ -208,7 +228,7 @@ export async function onRequest(ctx){
    const digest=d.password?await pass(d.password):old.hash
    const mutations=[sql('INSERT INTO accounts(id,email,name,hash,plan,phone,faq,enabled,renew,created) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET email=excluded.email,name=excluded.name,hash=excluded.hash,plan=excluded.plan,phone=excluded.phone,faq=excluded.faq,enabled=excluded.enabled,renew=excluded.renew',k,email,name,digest,d.plan,phone,kb,d.enabled===true?1:0,renew,old?.created||Date.now())]
    if(old&&(!d.enabled||old.phone!==phone))mutations.push(sql('UPDATE assistants SET running=0,revision=revision+1 WHERE account=?',k))
-   if(old&&(d.password||email!==old.email))mutations.push(sql('DELETE FROM sessions WHERE account=?',k))
+   if(old&&(d.password||email!==old.email||old.plan!==d.plan))mutations.push(sql('DELETE FROM sessions WHERE account=?',k))
    await db.batch(mutations)
    return json({id:k})
   }

@@ -82,6 +82,8 @@ test('admin, cloud CRM and client access are isolated',async t=>{
  assert.equal((await qr('status')).code,'ABCD1234')
  const separate=(await call('portal/login',fixture)).headers.get('set-cookie').split(';')[0]
  assert.equal((await qr('status',separate)).code,null)
+ assert.equal((await call('portal/login',fixture)).status,409)
+ await call('portal/logout',{},separate)
  await qr('remove')
  assert.equal((await qr('start')).state,'starting')
  const {slot}=(await (await runner('poll')).json()).slots[0]
@@ -215,4 +217,38 @@ test('short replies respect the previous question and omit role tags',async()=>{
  assert.equal(await reply('Ha','Issue hai ya services jaanni hain?'),'Ji, bataiye.')
  assert.equal(await reply('हाँ','AI assistant'),'जी, बताइए।')
  assert.equal(await reply('Ha','Delivery charges bataun?'),'Delivery free hai.')
+})
+
+test('15 concurrent client logins respect plan limits and revocation',async t=>{
+ const db=new DatabaseSync(':memory:')
+ t.after(()=>db.close())
+ db.exec(readFileSync('./cloud/schema.sql','utf8'))
+ const DB={prepare(q){const s=db.prepare(q);return {bind(...a){return {first:()=>s.get(...a),run:()=>s.run(...a),all:()=>({results:s.all(...a)})}}}},batch(xs){return xs.map(x=>x.run())}}
+ const origin='https://example.test'
+ let ip=0
+ const call=(route,body={},cookie='')=>onRequest({env:{DB},request:new Request(origin+'/api/'+route,{method:'POST',headers:{origin,cookie,'X-Local':'1','CF-Connecting-IP':'192.0.2.'+(++ip)},body:JSON.stringify(body)})})
+ const passphrase=crypto.randomUUID()
+ const insert=db.prepare('INSERT INTO accounts(id,email,hash,name,plan,created) VALUES(?,?,?,?,?,1)')
+ insert.run('admin','owner',await pass(passphrase),'Owner',null)
+ const cookie=r=>r.headers.get('set-cookie').split(';')[0]
+ const admin=cookie(await call('login',{password:passphrase}))
+ for(const [plan,n] of [['Starter',1],['Growth',2],['Business',3]]){
+  const email=plan.toLowerCase()+'@example.test'
+  insert.run(plan,email,await pass(passphrase),plan,plan)
+  const login=()=>call('portal/login',{email,password:passphrase})
+  const results=await Promise.all(Array.from({length:15},login))
+  const keys=results.filter(r=>r.ok).map(cookie)
+  assert.equal(keys.length,n)
+  assert.equal(results.filter(r=>r.status===409).length,15-n)
+  const account=(await (await call('portal/me',{},keys[0])).json()).client
+  assert.equal(account.sessions,n)
+  assert.equal(account.sessionLimit,n)
+  assert.equal((await call('clients/reset-sessions',{id:plan,confirm:true},keys[0])).status,401)
+  await call('portal/logout-others',{},keys[0])
+  for(const k of keys.slice(1))assert.equal((await call('portal/me',{},k)).status,401)
+  assert.equal((await call('portal/me',{},keys[0])).status,200)
+  assert.equal((await call('clients/reset-sessions',{id:plan,confirm:true},admin)).status,200)
+  assert.equal((await call('portal/me',{},keys[0])).status,401)
+  assert.ok((await login()).ok)
+ }
 })

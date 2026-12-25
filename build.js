@@ -12,10 +12,10 @@ for(const {title,url,chunks} of JSON.parse(fs.readFileSync('site/knowledge.json'
  fs.writeFileSync('dist/facts/'+ref+'.json',JSON.stringify({title,url,chunks}))
 }
 fs.writeFileSync('dist/_routes.json',JSON.stringify({version:1,include:['/api/*'],exclude:[]}))
-import {plans} from './cloud/common.js'
+import {plans,sessionLimits} from './cloud/common.js'
 const cards=Object.entries(plans).map(([name,[price,limit]])=>
  `<article data-limit="${limit}" data-plan="${name}"><h3>${name}</h3><strong>₹${price.toLocaleString('en-IN')}</strong> / month
- <p>${limit.toLocaleString('en-IN')} replies per month</p>
+ <p>${limit.toLocaleString('en-IN')} replies per month</p><p>1 WhatsApp number · ${sessionLimits[name]} active browser session${sessionLimits[name]===1?"":"s"}</p>
  <a class="btn" href="#request">Request ${name} →</a></article>`)
 fs.writeFileSync('dist/plans.html',fs.readFileSync('site/plans.html','utf8').replace('{{plans}}',cards.join('')))
 

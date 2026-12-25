@@ -60,6 +60,8 @@ function show({client:c,events}){
  requestAnimationFrame(highlightSection)
  knowledge.init()
  el('planLine').textContent=c.plan+' · '+c.used.toLocaleString('en-IN')+' of '+c.limit.toLocaleString('en-IN')+' replies used'
+ el('sessionCount').textContent=(c.sessions||1)+' of '+(c.sessionLimit||1)+' browser sessions in use'
+ el('otherSessions').disabled=!(c.sessions>1)
  el('tier').textContent=c.plan+' · ₹'+c.monthly.toLocaleString('en-IN')
  el('usage').textContent=c.used+' / '+c.limit.toLocaleString('en-IN')
  el('meter').max=c.limit
@@ -90,6 +92,14 @@ el('login').onsubmit=async e=>{
  e.preventDefault()
  try{show(await call('login',{email:el('email').value,password:el('password').value}));el('login').reset()}
  catch(err){el('authError').textContent=err.message}
+}
+el('otherSessions').onclick=async()=>{
+ if(!confirm('Sign out all other browsers? WhatsApp will stay linked.'))return
+ try{
+  await call('logout-others')
+  el('otherSessions').disabled=true
+  el('sessionCount').textContent='Other browsers signed out.'
+ }catch(e){el('sessionCount').textContent=e.message}
 }
 el('exit').onclick=async()=>{if(knowledge.dirty()&&!confirm('Discard unsaved business knowledge and sign out?'))return;await call('logout');knowledge.logout();location.reload()}
 el('persona').oninput=()=>{controls();note('')}
