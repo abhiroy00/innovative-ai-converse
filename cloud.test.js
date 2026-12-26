@@ -482,3 +482,45 @@ test('subscription review rejects wrong plans and never extends a pending or unp
  await assert.rejects(verifySubscription(env,'a'),/Invalid period/)
  assert.equal(until(),1000000)
 })
+
+test('trial approval, expiring invitation, single claim and referral attribution',async t=>{
+ const db=new DatabaseSync(':memory:')
+ t.after(()=>db.close())
+ db.exec(readFileSync('./cloud/schema.sql','utf8'))
+ const DB={prepare(q){const s=db.prepare(q);return {bind(...a){return {first:()=>s.get(...a),run:()=>s.run(...a),all:()=>({results:s.all(...a)})}}}},batch(stmts){return stmts.map(s=>s.run())}}
+ const env={DB,QR_TEST_MODE:'yes'}
+ const origin='https://example.test'
+ const call=async(path,d={},cookie='')=>onRequest({request:new Request(origin+'/api/'+path,{method:'POST',body:JSON.stringify(d),headers:{cookie,origin,'X-Local':'1'}}),env})
+ for(const id of ['admin','source']){
+  db.prepare("INSERT INTO accounts(id,email,name,hash,plan,created) VALUES(?,?,?,'unused','Starter',1)").run(id,id,id)
+  db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(await hash(id),id,Date.now()+90000)
+ }
+ const owner='__Host-owner=admin',client='__Host-client=source'
+ const {code}=await (await call('portal/referral',{},client)).json()
+ assert.equal(code.length,24)
+ const email='trial@example.org',request={email,action:'request',name:'Sample',consent:true,ref:code}
+ for(let i=0;i<2;i++)assert.equal((await call('signup',request)).status,200)
+ const {pending}=await (await call('clients/list',{},owner)).json()
+ assert.equal(pending.length,1)
+ assert.equal(pending[0].source,'source')
+ const invite={action:'invite',verified:true,id:pending[0].id}
+ assert.equal((await call('clients/trial',invite,client)).status,401)
+ const make=async()=> (await (await call('clients/trial',invite,owner)).json()).token
+ const claim={action:'claim',email,consent:true,password:crypto.randomUUID(),token:await make()}
+ db.exec('UPDATE trial_requests SET expires=1')
+ assert.equal((await call('signup',claim)).status,409)
+ claim.token=await make()
+ assert.equal((await call('signup',{...claim,email:'other@example.org'})).status,409)
+ assert.equal((await call('signup',claim)).status,200)
+ assert.equal((await call('signup',claim)).status,409)
+ const c=db.prepare('SELECT * FROM accounts WHERE email=?').get(email)
+ assert.equal(c.renew-c.created,7*86400000)
+ assert.equal(c.plan,'Starter')
+ assert.equal(db.prepare('SELECT token FROM trial_requests').get().token,null)
+ assert.equal((await (await call('portal/referral',{},client)).json()).activations,1)
+ const login=await call('portal/login',{email,password:claim.password})
+ assert.equal(login.status,200)
+ const profile=await (await call('portal/me',{},login.headers.get('set-cookie').split(';')[0])).json()
+ assert.equal(profile.client.trial,true)
+ assert.equal(profile.client.active,true)
+})

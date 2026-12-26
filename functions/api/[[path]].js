@@ -1,5 +1,6 @@
 import {sheetData} from '../../cloud/growth.js'
 import {website} from '../../cloud/website.js'
+import {signup,review,referral} from '../../cloud/trials.js'
 import {manageTeam,memberAPI} from '../../cloud/team.js'
 import {security,factor,record} from '../../cloud/security.js'
 import {overview,providerSetup} from '../../cloud/health.js'
@@ -56,6 +57,7 @@ export async function onRequest(ctx){
   const sql=(q,...args)=>db.prepare(q).bind(...args)
   const rows=async(q,...args)=>(await sql(q,...args).all()).results
   const ip=(await hash(request.headers.get('CF-Connecting-IP')||'local')).slice(0,24)
+  if(route==='signup')return await signup(db,d,ip,json,bad)
   if(route==='team')return await memberAPI(db,d,request,ip,json,bad,cookie)
   if(route==='ask'){
    try{return json({reply:await ask(ctx,d,ip)})}catch{return json({reply:null})}
@@ -87,6 +89,7 @@ export async function onRequest(ctx){
    const c=await sql(withUsage+'WHERE a.id=? AND a.id!=?',month(),account,'admin').first()
    if(!c)return null
    const visible=detail(c)
+   visible.trial=!!await sql('SELECT 1 FROM trial_requests WHERE id=? AND ends=? AND started IS NOT NULL',account,c.renew).first()&&!c.pay&&c.plan==='Starter'
    visible.sessions=(await sql('SELECT count(*) n FROM sessions WHERE account=? AND expires>?',account,Date.now()).first()).n
    visible.assistant=await profile(env,visible,sid)
    delete visible.faq;delete visible.phone
@@ -128,6 +131,7 @@ export async function onRequest(ctx){
     await sql('DELETE FROM sessions WHERE account=? AND token<>?',id,sid).run()
     return json({ok:true})
    }
+   if(route==='portal/referral')return json(await referral(db,id))
    if(route==='portal/me')return json(await portal(id))
    const c=await sql(withUsage+'WHERE a.id=?',month(),id).first()
    if(!c)return bad('Please sign in.',401)
@@ -249,19 +253,23 @@ export async function onRequest(ctx){
    await sql('DELETE FROM sessions WHERE account=?',d.id).run()
    return json({ok:true})
   }
+  if(route==='clients/trial'&&id==='admin')return await review(db,d,json,bad)
   if(route==='clients/list'){
+   const pending=await rows('SELECT t.id,t.name,t.email,t.expires,a.name AS source FROM trial_requests t LEFT JOIN accounts a ON a.id=t.referrer WHERE t.started IS NULL ORDER BY t.requested LIMIT 100')
+   const trials=await rows('SELECT id,ends FROM trial_requests WHERE started IS NOT NULL')
    const counts=await rows('SELECT account,count(*) n FROM sessions WHERE expires>? GROUP BY account',Date.now())
    const clients=(await rows("SELECT a.*,s.pay,s.paidUntil,s.link, (SELECT count(*) FROM messages WHERE account=a.id AND period=? AND state IN ('sent','pending')) AS used FROM accounts a LEFT JOIN subscriptions s ON s.client=a.id WHERE a.id!='admin' ORDER BY created DESC LIMIT 300",month())).map(detail)
    const monitor=await overview(env)
    const states=await rows("SELECT q.account,q.state,b.running FROM qr_links q LEFT JOIN assistants b ON b.account=q.account")
    const online=(await qrStatus(env,'admin',sid)).online
    for(const c of clients){
+    c.trial=c.pay==='manual'&&c.plan==='Starter'&&trials.some(t=>t.id===c.id&&t.ends===c.renew)
     c.health=monitor(c)
     c.sessions=counts.find(x=>x.account===c.id)?.n||0
     const q=states.find(x=>x.account===c.id)
     if(q)c.qr=!online?'Offline':q.state==='connected'?(q.running?'Enabled':'Linked'):q.state
    }
-   return json({clients,ready:{...ready(env),...providerSetup(env),online}})
+   return json({clients,pending,ready:{...ready(env),...providerSetup(env),online}})
   }
   if(route==='clients/verify'){
    if(id!=='admin'||typeof d.id!=='string'||!d.id||d.id.length>100)return bad('Select a client.')
@@ -276,7 +284,8 @@ export async function onRequest(ctx){
    if(d.id&&!old)return bad('Invalid account.')
    if(old&&old.plan!==d.plan&&await sql('SELECT client FROM subscriptions WHERE client=?',old.id).first())return bad('A subscription already exists.')
    const k=old?.id||crypto.randomUUID(),email=String(d.email||'').trim().toLowerCase(),name=String(d.name||'').trim().slice(0,100),phone=String(d.phone||'').trim()||null
-   const renew=Date.parse(d.until+'T23:59:59+05:30'),kb=String(d.faq||'').trim()
+   const sameDate=old?.renew&&new Date(old.renew+19800000).toISOString().slice(0,10)===d.until
+   const renew=sameDate?old.renew:Date.parse(d.until+'T23:59:59+05:30'),kb=String(d.faq||'').trim()
    if(!Object.hasOwn(plans,d.plan)||!name||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>200||!renew||phone&&!/^\d{5,30}$/.test(phone))return bad('Check company, plan, email and date.')
    if(kb.length>20000||kb.split('\n').some(x=>x.trim()&&!/^[^|]+\|.+/.test(x)))return bad('Use keywords | reply on each line.')
    if((!old||d.password)&&!valid(d.password))return bad('Use a password of 12–200 characters.')

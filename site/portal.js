@@ -79,10 +79,22 @@ function show({client:c,events}){
  el('planLine').textContent=c.plan+' · '+c.used.toLocaleString('en-IN')+' of '+c.limit.toLocaleString('en-IN')+' replies used'
  el('sessionCount').textContent=(c.sessions||1)+' of '+(c.sessionLimit||1)+' browser sessions in use'
  el('otherSessions').disabled=!(c.sessions>1)
- el('tier').textContent=c.plan+' · ₹'+c.monthly.toLocaleString('en-IN')
+ el('tier').textContent=c.trial?'Free trial':c.plan+' · ₹'+c.monthly.toLocaleString('en-IN')
  el('usage').textContent=c.used+' / '+c.limit.toLocaleString('en-IN')
  el('meter').max=c.limit
  el('meter').value=c.used
+ el('welcomeTrial').hidden=!c.trial
+ el('trialEnd').textContent=(c.renew>Date.now()?'Trial ends ':'Trial ended ')+new Date(c.renew).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST'
+ el('referFriend').onclick=async()=>{
+  try{
+   const {code,activations}=await call('referral')
+   const input=document.createElement('input')
+   input.readOnly=true;input.value=location.origin+'/start?ref='+code
+   input.setAttribute('aria-label','Your referral link')
+   el('referralResult').replaceChildren('Activated referrals · '+activations,input)
+   input.select()
+  }catch{el('referralResult').textContent='Please try again.'}
+ }
  const expiry=c.pay==='manual'?c.renew:c.paidUntil
  el('endDate').textContent=expiry?new Date(expiry-1).toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium'}):'Pending'
  el('access').textContent=c.active?'Active':'Inactive · Contact support'
@@ -90,7 +102,7 @@ function show({client:c,events}){
  el('company').textContent=c.name;el('gate').hidden=true;el('portal').hidden=false
  el('persona').value=a.persona
  renderQR(a.qr)
- el('summary').textContent=c.plan+' · ₹'+c.monthly.toLocaleString('en-IN')+'/month · '+c.used+' / '+c.limit+' replies · '+(c.active?'Active':'Inactive')
+ el('summary').textContent=(c.trial?'Free trial · ':c.plan+' · ₹'+c.monthly.toLocaleString('en-IN')+'/month · ')+c.used+' / '+c.limit+' replies · '+(c.active?'Active':'Inactive')
  if(c.link&&c.pay==='created'){
   const a=document.createElement('a');a.href=c.link;a.textContent='Review Razorpay subscription ↗';a.target='_blank';a.rel='noopener noreferrer';el('summary').append(a)
  }

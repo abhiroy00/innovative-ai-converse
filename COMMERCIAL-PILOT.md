@@ -56,3 +56,11 @@ Open Admin → Clients. Workspace alerts refresh every minute with the tab visib
 Starter, Growth and Business allow 1, 2 and 3 simultaneous owner browser sessions respectively. These are browser sessions, not physical phones. Review Browsers before revoking a session. Staff seats have separate limits.
 
 For an existing Razorpay subscription, signed webhook events trigger a provider status check. If an event is delayed, select Verify status to fetch the current subscription by ID. This can update access immediately. It does not create a new charge. A pending or unpaid period cannot extend access. Confirm individual payments, refunds and settlement in Razorpay separately. Run test-mode checks before enabling live billing.
+
+## Phase 10 • Trial onboarding
+
+1. Direct businesses to /start or the trial link on /plans. Requests require consent. Repeated requests for the same email do not replace an invitation.
+2. In Admin → Clients → Trial requests, verify the business email independently. Select Create link and deliver it privately to that address. The service does not send email. Replacing or declining invalidates the previous invitation. Unclaimed requests older than 30 days are cleaned up on new requests after any invitation expires.
+3. Within 24 hours the client opens the link, enters the invited email and sets a password. A successful claim starts seven days of Starter access with one browser session and the standard 500 monthly replies. There is no automatic charge. Trial accounts are excluded from monthly plan value.
+4. Sign in at /portal, add knowledge, set a tone, preview a reply, connect an eligible number and enable replies. Test with a consenting contact. Trial expiry ends access to automation. To convert after confirming payment, select Manage, set the agreed plan and change the access date. Manual access does not collect money.
+5. Clients can open Plan details → Get referral link. The link leads to /start and tracks activated trials only. Referrers see a count. No rewards or payouts are configured.

@@ -3,14 +3,15 @@ async function clientManager({api,esc,money,tag,draft}){
  const $=id=>document.getElementById(id)
  target.innerHTML='<div class="card">Loading workspaces…</div>'
  try{
- let {clients,ready}=await api('clients/list')
+ let {clients,ready,pending=[]}=await api('clients/list')
  if(location.hash!=='#clients')return
  const attention=c=>c.active&&c.health?.alert
  const active=clients.filter(c=>c.active)
  const count=clients.reduce((n,c)=>n+c.used,0)
  const metric=(k,v)=>'<div class="card metric"><small>'+k+'</small><strong>'+esc(v)+'</strong></div>'
  const provider=(name,ok,desc)=>'<div class="line"><div><strong>'+name+'</strong><small>'+desc+'</small></div>'+tag(ok?'Keys set':'Not configured',!ok)+'</div>'
- target.innerHTML='<div class="tiles">'+metric('Client accounts',clients.length)+metric('Access enabled',active.length)+metric('Monthly plan value',money(active.reduce((s,c)=>s+c.monthly,0)))+metric('Replies this month',count)+'</div>'+
+ target.innerHTML='<div class="tiles">'+metric('Client accounts',clients.length)+metric('Access enabled',active.length)+metric('Monthly plan value',money(active.filter(c=>!c.trial).reduce((s,c)=>s+c.monthly,0)))+metric('Replies this month',count)+'</div>'+
+ '<section class="card"><h2 id="requestCount">Trial requests</h2><p>Confirm the email with the business before sharing a one-time invitation. Starter trials last 7 days.</p><div id="requests"></div><dialog class="card" id="inviteDialog"><h2>Private invitation</h2><p id="recipient"></p><input readonly id="inviteUrl" aria-label="One-time activation URL"><p>Share privately. Valid for 24 hours. A new link invalidates the previous one.</p><button id="copyInvite">Copy link</button> <button class="light" id="closeInvite">Close</button></dialog></section>'+
  '<section class="card"><div class="row"><h2>Workspace alerts</h2><button id="checkHealth" class="light">Refresh status</button></div>'+ '<small id="checked" role="status"></small><div id="notices"></div></section>'+
  '<section class="card"><div class="row"><h2>Client workspaces</h2><div class="actions"><a href="/portal" target="_blank" rel="noopener">Client login ↗</a><button id="createClient">+ New client</button></div></div><p>Each account has its own login, FAQ, message history and monthly allowance. Plan value excludes setup fees and does not track cash received.</p><div id="segments" class="actions"></div><input id="findClient" placeholder="Search company or email" aria-label="Search clients"><div id="accounts" class="scroll"></div></section>'+
  '<div class="pair integration"><section class="card"><h2>Integration settings</h2>'+
@@ -34,7 +35,34 @@ async function clientManager({api,esc,money,tag,draft}){
  const due=c=>c.active&&(c.pay==='manual'?c.renew:c.paidUntil)<=Date.now()+604800000
  const full=c=>c.sessions>=c.sessionLimit
  const billing=c=>!['manual','active','completed'].includes(c.pay)
+ const invite=$('inviteDialog')
+ $('closeInvite').onclick=()=>invite.close()
+ invite.onclose=()=>{$('inviteUrl').value='';update()}
+ $('copyInvite').onclick=async()=>{
+  $('inviteUrl').select()
+  try{await navigator.clipboard.writeText($('inviteUrl').value);$('copyInvite').textContent='Copied'}catch{$('copyInvite').textContent='Select and copy manually'}
+ }
+ $('requests').onclick=async e=>{
+  const row=pending.find(x=>x.id===e.target.dataset.request)
+  if(!row)return
+  const action=e.target.dataset.action
+  if(!confirm(action==='invite'?'Verified '+row.email+'? Create a new link and invalidate any previous one?':'Remove request and invalidate any invitation for '+row.email+'?'))return
+  e.target.disabled=true
+  try{
+   const result=await api('clients/trial',{id:row.id,action,verified:true})
+   if(!invite.isConnected)return
+   if(result.token){
+    $('recipient').textContent=row.email
+    $('inviteUrl').value=location.origin+'/start#invite='+result.token
+    $('copyInvite').textContent='Copy link'
+    invite.showModal()
+   }else await update()
+  }catch(err){alert(err.message)}
+  finally{e.target.disabled=false}
+ }
  function notices(){
+  $('requestCount').textContent='Trial requests · '+pending.length
+  $('requests').innerHTML=pending.map(x=>'<div class="line"><div><strong>'+esc(x.name)+'</strong><small>'+esc(x.email)+(x.source?' · Referred by '+esc(x.source):'')+'</small></div><div class="actions"><button data-request="'+esc(x.id)+'" data-action="invite">'+(x.expires>Date.now()?'Replace link':'Create link')+'</button><button class="light" data-request="'+esc(x.id)+'" data-action="decline">Decline</button></div></div>').join('')||'<small>No pending requests</small>'
   $('checked').textContent='Checked '+new Date().toLocaleTimeString()+' · Refreshes every minute while visible'
   $('notices').innerHTML=clients.map(c=>{
    const issues=[]
@@ -55,10 +83,10 @@ async function clientManager({api,esc,money,tag,draft}){
   try{
    const next=await api('clients/list')
    if(!refresh.isConnected||document.querySelector('dialog[open]'))return
-   clients=next.clients;ready=next.ready
+   clients=next.clients;ready=next.ready;pending=next.pending||[]
    notices();draw()
    const enabled=clients.filter(c=>c.active)
-   const values=[clients.length,enabled.length,money(enabled.reduce((n,c)=>n+c.monthly,0)),clients.reduce((n,c)=>n+c.used,0)]
+   const values=[clients.length,enabled.length,money(enabled.filter(c=>!c.trial).reduce((n,c)=>n+c.monthly,0)),clients.reduce((n,c)=>n+c.used,0)]
    target.querySelectorAll('.tiles .metric strong').forEach((v,i)=>v.textContent=values[i])
   }catch{if(refresh.isConnected)$('checked').textContent='Refresh failed. Showing previous results.'}
   finally{refresh.disabled=false}
@@ -67,6 +95,7 @@ async function clientManager({api,esc,money,tag,draft}){
  const timer=setInterval(()=>refresh.isConnected?update():clearInterval(timer),60000)
  notices()
  const segments={
+  'Free trials':c=>c.trial,
   'Attention':attention,
   'Browser slots full':full,
   'Billing review':billing,
@@ -90,7 +119,7 @@ async function clientManager({api,esc,money,tag,draft}){
    const end=c.pay==='manual'?c.renew:c.paidUntil
    const checkout=ready.billing&&ready.plans.includes(c.plan)&&c.pay==='manual'
    const status=c.health?.title||(!c.enabled?'Paused':!c.active?'Inactive':c.used>=c.limit?'Limit reached':c.qr||(!c.phone||!ready.meta?'Setup needed':'Enabled'))
-   return '<tr><td>'+esc(c.name)+'<small>'+esc(c.email)+'</small></td><td>'+esc(c.plan)+'<small>'+money(c.monthly)+'/mo</small></td><td>'+c.used+' / '+c.limit+'<progress max="'+c.limit+'" value="'+c.used+'"></progress></td><td>'+tag(status,c.health?.alert??(status!=='Enabled'))+'<small>'+(end?new Date(end).toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata'}):'Pending')+'</small></td><td>'+esc(c.pay)+(ready.billing&&!['manual','creating'].includes(c.pay)?'<br><button class="link" data-verify="'+esc(c.id)+'">Verify status</button>':'')+(checkout?'<br><button class="link" data-pay="'+c.id+'">Create subscription</button>':c.link&&c.pay==='created'?'<br><a href="'+esc(c.link)+'" target="_blank" rel="noopener">Checkout ↗</a>':'')+'</td><td>'+c.sessions+' / '+c.sessionLimit+' sessions'+(c.sessions?'<br><button class="link" data-devices="'+c.id+'">Browsers</button> · <button class="link" data-reset="'+c.id+'">Sign out all</button>':'')+'</td><td><button class="light" data-client="'+c.id+'">Manage</button></td></tr>'
+   return '<tr><td>'+esc(c.name)+'<small>'+esc(c.email)+'</small></td><td>'+esc(c.plan)+'<small>'+money(c.monthly)+'/mo</small></td><td>'+c.used+' / '+c.limit+'<progress max="'+c.limit+'" value="'+c.used+'"></progress></td><td>'+tag(status,c.health?.alert??(status!=='Enabled'))+'<small>'+(end?new Date(end).toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata'}):'Pending')+'</small></td><td>'+esc(c.trial?'Free trial':c.pay)+(ready.billing&&!['manual','creating'].includes(c.pay)?'<br><button class="link" data-verify="'+esc(c.id)+'">Verify status</button>':'')+(checkout?'<br><button class="link" data-pay="'+c.id+'">Create subscription</button>':c.link&&c.pay==='created'?'<br><a href="'+esc(c.link)+'" target="_blank" rel="noopener">Checkout ↗</a>':'')+'</td><td>'+c.sessions+' / '+c.sessionLimit+' sessions'+(c.sessions?'<br><button class="link" data-devices="'+c.id+'">Browsers</button> · <button class="link" data-reset="'+c.id+'">Sign out all</button>':'')+'</td><td><button class="light" data-client="'+c.id+'">Manage</button></td></tr>'
   }).join('')+'</tbody></table>':'<div class="empty">'+(clients.length?'No matching accounts.':'No client accounts yet. Create a draft to get started.')+'</div>'
  }
  const f=$('clientForm')
@@ -113,6 +142,7 @@ async function clientManager({api,esc,money,tag,draft}){
   for(const k of ['name','email','phone','faq','plan'])if(c[k])f.elements[k].value=c[k]
   f.elements.enabled.checked=!!c.enabled
   f.elements.until.value=new Date((c.renew||Date.now()+29*86400000)+19800000).toISOString().slice(0,10)
+  f.elements.until.title=c.trial?'Changing the access date converts this trial to manual access. No payment is collected.':''
   f.elements.plan.title='Changing the plan signs out all client browsers.'
   f.elements.plan.disabled=!!id&&c.pay!=='manual'
   f.elements.until.readOnly=f.elements.plan.disabled
