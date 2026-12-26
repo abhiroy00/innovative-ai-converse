@@ -1,4 +1,4 @@
-﻿import {insights} from './insights.js'
+﻿import {insights,reviewLead} from './insights.js'
 import {profile} from './assistant.js'
 import {analyse,matches} from './media.js'
 import {commerce} from './commerce.js'
@@ -80,7 +80,7 @@ export async function sales(env,c,d){
    q('SELECT version FROM sales_backups WHERE account=?').first(),
    sql(db,"SELECT count(*) as quotes,coalesce(sum(paid),0) AS collected,coalesce(sum(CASE WHEN status IN ('Approved','Partial','Awaiting') AND expires>? THEN amount-paid ELSE 0 END),0) AS open FROM sales_quotes WHERE account=?",now,id).first(),q('SELECT enabled FROM sales_media WHERE account=?').first()
   ])
-  for(const c of contacts)c.priority=insights(c).score
+  for(const c of contacts){c.priority=insights(c).score;c.review=reviewLead(c,now)}
   return {qrTest:env.QR_TEST_MODE==='yes',preview:env.LOCAL_PREVIEW===true,media:!!media?.enabled,contacts,gaps,quotes,slots,catalog,summary,totals,backup:!!backup,business:c.name,active:c.active}
  }
  if(d.action==='faq'||d.action==='undo'){

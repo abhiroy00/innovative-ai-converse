@@ -27,3 +27,21 @@ export function insights(contact,history=[]){
  !deadline?'Check when the buyer needs the work completed.':'Review the scope and agree on a next step.'
  return {score,signals,next,facts,closed:!!closed}
 }
+
+// Suggestions for the owner only. No automatic outreach or price changes.
+export function reviewLead(c,now=Date.now()){
+ if(c.optout||c.paused||c.stage==='Won')return null
+ const text=c.latest||''
+ const age=Math.floor((now-c.last_in)/86400000)
+ if(/\b(stop|unsubscribe|not interested|do not contact|no thanks|nahi chahiye|mat bhej\w*|cancel)\b|नहीं चाहिए/i.test(text))return null
+ if(/\b(complaint|frustrated|angry|refund|disappointed|terrible|unhappy|fraud|scam|bekaar|bakwas|pareshaan|pareshan|still waiting|no response)\b|शिकायत|परेशान/i.test(text))
+  return {kind:'Needs a person',priority:1,next:'Check the latest chat. Take over before resolving a complaint or discussing a refund.'}
+ if(c.stage==='Lost')return {kind:'Closed · lost',priority:5,next:'Review the reason internally. Only reopen on a fresh enquiry from the buyer.'}
+ if(/\b(expensive|costly|meh[ae]?ng[ai]|mah[ae]?ng[ai]|discount|budget (kam|low)|too much|price high|rate kam|sasta|out of budget)\b|महंगा|महँगा|बजट कम/i.test(text))
+  return {kind:'Price objection',priority:2,next:'Check the approved rate card. Offer a smaller scope only if available. Do not promise an unapproved discount.'}
+ if(/\b(think about|let me think|baad me|baad mein|later|soch ke|soch kar|not now)\b|बाद में/i.test(text))
+  return {kind:'Needs time',priority:4,next:'Respect the pause. Set an internal reminder only if the buyer agreed to a date.'}
+ if(!c.follow&&age>=2&&['Qualified','Proposal'].includes(c.stage))
+  return {kind:'Quiet for '+age+' days',priority:3,next:'Check the last proposal and permission for follow-up. Outside the service window use only an approved template.'}
+ return null
+}

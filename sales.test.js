@@ -225,3 +225,43 @@ test('manual private quotation links rotate and void immediately',async t=>{
  await call('void',{quote})
  assert.ok(!await publicQuote(env.DB,next))
 })
+import {manageTeam,memberAPI} from './cloud/team.js'
+import {reviewLead} from './cloud/insights.js'
+test('team access is scoped to assignments and revoked immediately',async t=>{
+ const {db,env,incoming}=setup(t)
+ const business={id:'shop',active:true,plan:'Business'}
+ db.prepare("INSERT INTO accounts(id,email,name,hash,enabled,created,plan,renew) VALUES('shop','s@example.org','Test','x',1,0,'Business',?)").run(Date.now()+86400000)
+ await incoming('hello','a');await incoming('quote','b')
+ const invite=role=>manageTeam(env.DB,business,{action:'invite',role,name:'Staff'})
+ const first=await invite('Agent'),second=await invite('Manager')
+ assert.equal(await invite('Agent'),null)
+ const password=crypto.randomUUID()
+ const api=async(d,sid='')=>memberAPI(env.DB,d,{headers:new Headers({cookie:'__Host-team='+sid})},'test',(data,status,headers)=>({...data,...headers}),(error,status)=>({error,status}),(_,token)=>({token}))
+ const join=x=>api({action:'join',member:x.member,invite:x.token,password})
+ const a=(await join(first)).token,b=(await join(second)).token
+ assert.equal((await join(first)).status,401)
+ assert.equal((await api({action:'inbox'},a)).chats.length,0)
+ assert.equal((await api({action:'inbox'},b)).chats.length,2)
+ const assign={action:'assign',thread:'a',member:first.member}
+ assert.ok(!await manageTeam(env.DB,{...business,id:'other'},assign))
+ assert.ok(await manageTeam(env.DB,business,assign))
+ const list=await api({action:'inbox'},a)
+ assert.equal(list.chats.length,1)
+ const claim={action:'claim',thread:'b',revision:1}
+ assert.equal((await api(claim,a)).status,409)
+ assert.ok((await api({...claim,thread:'a'},a)).ok)
+ await incoming('stop','a')
+ assert.equal((await api({action:'resume',thread:'a',revision:3},a)).status,409)
+ await manageTeam(env.DB,business,{action:'remove',member:first.member,confirm:true})
+ assert.equal((await api({action:'inbox'},a)).status,401)
+ assert.equal((await api({action:'inbox'},b)).chats.length,2)
+})
+test('sales review respects opt-outs and paused chats',()=>{
+ const c={latest:'too expensive, discount milega?',last_in:Date.now()}
+ assert.equal(reviewLead(c).kind,'Price objection')
+ assert.equal(reviewLead({...c,optout:1}),null)
+ assert.equal(reviewLead({...c,paused:1}),null)
+ assert.equal(reviewLead({...c,latest:'refund nahi mila'}).priority,1)
+ assert.equal(reviewLead({...c,latest:'later'}).kind,'Needs time')
+ assert.equal(reviewLead({...c,latest:'ok',stage:'Proposal',last_in:Date.now()-3*86400000}).priority,3)
+})

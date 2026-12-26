@@ -60,14 +60,19 @@ function buyer(){
  return '<label>Buyer<select id="buyer">'+data.contacts.map(c=>'<option value="'+esc(c.thread)+'" '+(selected===c.thread?'selected':'')+'>'+label(c.thread)+' — '+esc(c.latest.slice(0,42))+'</option>').join('')+'</select></label>'
 }
 const dateInput='<label>Local date and time<input type="datetime-local" id="when" step="60"></label>'
+function leadReview(){
+ const queue=data.contacts.filter(c=>c.review).sort((a,b)=>a.review.priority-b.review.priority||b.last_in-a.last_in)
+ return card('Sales review · '+queue.length,empty('Suggestions from the latest message and deal stage. Check each chat before acting. Nothing is sent automatically.')+
+ (queue.map(c=>'<div class="record">'+tag(c.review.kind,c.review.priority===1)+openChat(c.thread)+'<small>'+date(c.last_in)+'</small><p>'+esc(c.latest)+'</p>'+empty(c.review.next)+'</div>').join('')||empty('No flagged conversations in the current inbox.')))
+}
 function tasks(){
  const reminders=data.contacts.filter(c=>c.follow).sort((a,b)=>a.follow-b.follow)
  const c=contact()
  return card('Schedule an internal reminder',c?buyer()+dateInput+'<label><input type="checkbox" id="consent">This buyer agreed to a follow-up.</label>'+actions(button('follow','Set reminder','',true)+button('cancelFollow','Remove reminder'))+empty('No automatic send. A reply, opt-out, takeover or closed deal cancels the reminder.'):empty('Choose a conversation first.'))+
- card('Follow-up queue',reminders.map(v=>'<div class="record">'+openChat(v.thread)+tag(date(v.follow),due(v))+esc(v.latest)+'<p>Suggested draft: '+esc(v.stage==='Proposal'?'Did you have any questions about the quotation?':v.reason==='Meeting'?'Would you like to choose a time for a call?':'Would you like to continue discussing your enquiry?')+'</p></div>').join('')||empty('No reminders scheduled.'))
+ card('Follow-up queue',reminders.map(v=>'<div class="record">'+openChat(v.thread)+tag(date(v.follow),due(v))+esc(v.latest)+'<p>Suggested draft: '+esc(v.stage==='Proposal'?'Did you have any questions about the quotation?':v.reason==='Meeting'?'Would you like to choose a time for a call?':'Would you like to continue discussing your enquiry?')+'</p></div>').join('')||empty('No reminders scheduled.'))+leadReview()
 }
 function calendar(){
- return card('Reserve a 30-minute slot',contact()?buyer()+dateInput+empty('Choose :00 or :30 in your local time zone. One slot per buyer on this internal calendar. A new slot replaces their previous booking.')+actions(button('book','Reserve / reschedule','',true)+button('cancelSlot','Cancel booking')):empty('Choose a buyer first.'))+card('Booking register',data.slots.map(s=>'<div class="record">'+date(s.start)+' '+openChat(s.thread)+button('ics','Download calendar file',s.thread)+'</div>').join('')||empty('No bookings yet.'))
+ return card('Reserve a 30-minute slot',contact()?buyer()+dateInput+empty('Choose :00 or :30 in your local time zone. One slot per buyer on this internal calendar. A new slot replaces their previous booking.')+actions(button('book','Reserve / reschedule','',true)+button('cancelSlot','Cancel booking')):empty('Choose a buyer first.'))+card('Booking register',data.slots.map(s=>'<div class="record">'+date(s.start)+' '+openChat(s.thread)+button('ics','Download calendar file',s.thread)+button('googleCalendar','Add to Google Calendar',s.thread)+'</div>').join('')||empty('No bookings yet.'))
 }
 function quotes(){
  const c=contact()
@@ -102,7 +107,7 @@ function media(){
 }
 function report(){
  const s=data.summary,t=data.totals
- return card('Last 24 hours','<h3>'+s.chats+' conversations · '+(s.sent||0)+' replies sent · '+(s.errors||0)+' failed or unknown</h3>'+empty('Counts reflect recorded messaging events. Open a buyer to inspect recent activity.')+actions(button('recent','Review inbox')))+
+ return card('Ask about your workspace','<label>Quick question<input id="ownerQuestion" maxlength="120" placeholder="Hot leads kitne hain?"></label>'+actions(button('askOwner','Check records','',true)+button('csvExport','Export leads CSV'))+'<div id="ownerAnswer" role="status"></div>'+empty('Uses the latest 300 chats and quotes. CSV includes buyer labels, stage and activity. Private chat text is excluded.'))+card('Last 24 hours','<h3>'+s.chats+' conversations · '+(s.sent||0)+' replies sent · '+(s.errors||0)+' failed or unknown</h3>'+empty('Counts reflect recorded messaging events. Open a buyer to inspect recent activity.')+actions(button('recent','Review inbox')))+
  card('Action list',data.contacts.filter(c=>hot(c)||due(c)||c.paused).map(c=>'<div class="record">'+openChat(c.thread)+(c.reason?tag(c.reason):'')+(due(c)?tag('Follow-up due',true):'')+(c.paused?tag('Paused'): '')+'</div>').join('')||empty('No open alerts.'))+
  card('All-time sales register','<h3>'+t.quotes+' quotes · '+money(t.open)+' outstanding · '+money(t.collected)+' sandbox collections</h3>'+empty('Sandbox collections are test data. See recorded ad referrals below.')+actions(button('export','Download daily report')))
 }
@@ -123,6 +128,11 @@ async function render(){
  const tab=location.hash.slice(1)||'inbox'
  document.querySelectorAll('#tabs a').forEach(a=>a.classList.toggle('active',a.hash==='#'+tab))
  $('mobileTabs').value='#'+tab
+ if(tab==='team'){
+  const team=await teamAPI('list')
+  if(location.hash==='#team')$('view').innerHTML=teamView(team)
+  return
+ }
  if(tab==='sources'||tab==='report'){
   const s=await api('sources')
   if(location.hash==='#'+tab)$('view').innerHTML=tab==='sources'?leadView(s):report()+sourceReport(s)
@@ -154,6 +164,28 @@ async function refresh(){
 }
 async function handle(a,key){
  const c=contact()
+ if(a==='askOwner'){
+  $('ownerAnswer').textContent=ownerAnswer($('ownerQuestion').value)
+  return
+ }
+ if(a==='csvExport'){
+  const rows=[['Buyer','Stage','Priority','Last incoming UTC','Reminder UTC','Opted out','Paused'],...data.contacts.map(x=>[label(x.thread),x.stage,x.priority,new Date(x.last_in).toISOString(),x.follow?new Date(x.follow).toISOString():'',x.optout?'Yes':'No',x.paused?'Yes':'No'])]
+  return download('lead-review.csv',rows.map(row=>row.map(value=>'"'+String(value).replace(/^[=+@-]/,s=>"'"+s).replaceAll('"','""')+'"').join(',')).join('\r\n'),'text/csv')
+ }
+ if(a==='inviteMember'){
+  const r=await teamAPI('invite',{name:$('teamName').value.trim(),role:$('teamRole').value})
+  prompt('Copy this one-use invitation and share privately. Expires in 24 hours.',location.origin+'/team#'+r.member+'.'+r.token)
+  return render()
+ }
+ if(a==='removeMember'){
+  if(!confirm('Remove this seat and revoke its access immediately?'))return
+  await teamAPI('remove',{member:key,confirm:true})
+  return render()
+ }
+ if(a==='assignMember'){
+  await teamAPI('assign',{member:$('assignee').value,thread:$('assignmentChat').value})
+  await render();return feedback('Assignment saved.')
+ }
  if(a==='sampleCSV')return download('enquiries.csv','Enquiry ID,Product\nIM001,Website design\n','text/csv')
  if(a==='importLeads'){
   const file=$('leadFile').files[0]
@@ -207,9 +239,14 @@ async function handle(a,key){
  }
  if(a==='print')return printQuote(key)
  if(a==='export')return download('sales-report.txt',data.business+'\n'+new Date().toISOString()+'\n'+$('view').innerText,'text/plain')
- if(a==='ics'){
+ if(a==='ics'||a==='googleCalendar'){
   const start=data.slots.find(s=>s.thread===key).start
   const stamp=t=>new Date(t).toISOString().replace(/[-:]/g,'').split('.')[0]+'Z'
+  if(a==='googleCalendar'){
+   const params=new URLSearchParams({action:'TEMPLATE',text:'Buyer meeting',dates:stamp(start)+'/'+stamp(start+1800000)})
+   window.open('https://calendar.google.com/calendar/render?'+params,'_blank','noopener,noreferrer')
+   return
+  }
   return download('appointment.ics',['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Innovative AI//Bookings//EN','BEGIN:VEVENT','UID:'+key+'@innovativeais.com','DTSTAMP:'+stamp(Date.now()),'DTSTART:'+stamp(start),'DTEND:'+stamp(start+1800000),'SUMMARY:Meeting with '+label(key),'END:VEVENT','END:VCALENDAR',''].join('\r\n'),'text/calendar')
  }
  const d={thread:selected,revision:c?.revision}
@@ -351,4 +388,35 @@ function parseLeads(text){
  const product=headers.findIndex(h=>['product','productname','queryproductname','subject'].includes(h))
  if(id<0||product<0)throw Error('Use Enquiry ID and Product headers.')
  return rows.map(r=>({ref:r[id],product:r[product]}))
+}
+async function teamAPI(action,fields={}){
+ const r=await fetch('/api/portal/team',{method:'POST',headers:{'X-Local':'1','Content-Type':'application/json'},body:JSON.stringify({action,...fields})})
+ const result=await r.json()
+ if(!r.ok)throw Error(result.error||'Could not load team.')
+ return result
+}
+function teamView({members,limit,assigned}){
+ const joined=members.filter(x=>x.joined)
+ const who=t=>joined.find(x=>x.id===assigned.find(a=>a.thread===t)?.member)?.name||'Unassigned'
+ return card('Team access · '+members.length+' / '+limit,empty('One active browser per teammate. Managers see the latest 100 chats. Agents see up to 100 assigned chats. Both can pause or resume automation. Billing, exports, quotes and settings stay with the owner.')+
+ (members.length<limit?'<label>Member name<input id="teamName" maxlength="50"></label><label>Access<select id="teamRole"><option>Agent</option><option>Manager</option></select></label>'+actions(button('inviteMember','Create private invite','',true)):empty(limit?'Remove an unused seat to invite someone else.':'Team access is available on Growth and Business.'))+
+ members.map(x=>'<div class="record"><strong>'+esc(x.name)+'</strong> '+tag(x.role)+tag(x.joined?(x.expires>Date.now()?'Signed in':'Joined'):x.deadline>Date.now()?'Invite pending':'Expired')+'<p>Member ID · '+esc(x.id)+'</p>'+button('removeMember','Remove',x.id)+'</div>').join('')+
+ '<p><a href="/team" target="_blank" rel="noopener">Open team sign-in ↗</a></p>')+
+ card('Assign a conversation',joined.length&&data.contacts.length?'<label>Buyer<select id="assignmentChat">'+data.contacts.map(c=>'<option value="'+esc(c.thread)+'">'+esc(label(c.thread)+' · '+who(c.thread))+'</option>').join('')+'</select></label><label>Assign to<select id="assignee"><option value="">Unassigned</option>'+joined.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+'</option>').join('')+'</select></label>'+actions(button('assignMember','Save assignment','',true)):empty('A joined member and a conversation are needed.'))
+}
+function ownerAnswer(text){
+ const list=data.contacts
+ const summary=(items,title)=>items.length+' '+title+(items.length?' · '+items.slice(0,6).map(v=>label(v.thread)).join(', '):'')
+ if(/payment|collect|revenue|paisa|पैसे/i.test(text))return 'Sandbox only · '+money(data.totals.collected)+' collected · '+money(data.totals.open)+' open.'
+ if(/quote|quotation|proposal|कोटेशन/i.test(text))return data.quotes.length+' quotations · '+data.quotes.filter(q=>q.decision==='Accepted'&&q.status!=='Void').length+' accepted · '+data.quotes.filter(q=>q.decision==='Declined').length+' declined.'
+ if(/angry|complaint|refund|शिकायत/i.test(text))return summary(list.filter(c=>c.review?.priority===1),'complaints to check')
+ if(/hot|interested|गर्म/i.test(text))return summary(list.filter(hot),'high-intent leads')
+ if(/due|follow|remind/i.test(text))return summary(list.filter(due),'reminders due')
+ if(/handoff|human|staff|person/i.test(text))return summary(list.filter(c=>c.paused&&!c.optout),'paused chats')
+ if(/lost|closed|won/i.test(text))return list.filter(c=>c.stage==='Won').length+' won · '+list.filter(c=>c.stage==='Lost').length+' lost.'
+ if(/lead|chat|enquir|aaj|today|आज/i.test(text)){
+  const today=new Date().toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata'})
+  return summary(list.filter(c=>new Date(c.last_in).toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata'})===today),'buyers active today (India time)')
+ }
+ return 'Try hot leads, today’s chats, complaints, payments, quotations, reminders, paused staff chats or won deals.'
 }

@@ -54,3 +54,6 @@ CREATE TABLE IF NOT EXISTS login_factors(account TEXT PRIMARY KEY,secret TEXT NO
 CREATE TABLE IF NOT EXISTS factor_pending(account TEXT PRIMARY KEY,sid TEXT NOT NULL,secret TEXT NOT NULL,backup TEXT NOT NULL,expires INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS access_events(account TEXT,at INTEGER,device TEXT,kind TEXT);
 CREATE INDEX IF NOT EXISTS access_recent ON access_events(account,at DESC);
+CREATE TABLE IF NOT EXISTS team_members(id TEXT PRIMARY KEY, account TEXT NOT NULL, name TEXT NOT NULL, role TEXT NOT NULL, invite TEXT UNIQUE, deadline INTEGER, login TEXT, token TEXT UNIQUE, expires INTEGER, created INTEGER);
+CREATE INDEX IF NOT EXISTS team_account ON team_members(account);
+CREATE TABLE IF NOT EXISTS team_assignments(account TEXT,thread TEXT,member TEXT,PRIMARY KEY(account,thread));

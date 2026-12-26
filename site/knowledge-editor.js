@@ -36,7 +36,17 @@
  async function extract(f){
   if(f.size>5242880)throw Error('Choose a file under 5 MB.')
   if(/\.(txt|md)$/i.test(f.name))return new TextDecoder('utf-8',{fatal:true}).decode(await f.arrayBuffer())
-  if(!/\.pdf$/i.test(f.name))throw Error('Choose a PDF, TXT or Markdown file.')
+  if(/\.html?$/i.test(f.name)){
+   const template=document.createElement('template')
+   template.innerHTML=await f.text()
+   template.content.querySelectorAll('script,style,link,form,iframe,template,noscript,svg,nav,footer,head,object,embed,[hidden],[aria-hidden="true"]').forEach(n=>n.remove())
+   const items=template.content.querySelectorAll('h1,h2,h3,h4,p,li,dt,dd,tr,address')
+   const lines=[...items].map(n=>n.textContent.replace(/\s+/g,' ').trim()).filter(Boolean)
+   const draft=[...new Set(lines)].join('\n')
+   if(draft.length>12000)throw Error('Page exceeds 12,000 characters. Paste only the relevant sections.')
+   return draft
+  }
+  if(!/\.pdf$/i.test(f.name))throw Error('Choose a PDF, TXT, Markdown or saved HTML file.')
   const pdf=await import('/pdf.min.mjs')
   pdf.GlobalWorkerOptions.workerSrc='/pdf.worker.min.mjs'
   const task=pdf.getDocument({data:await f.arrayBuffer(),isEvalSupported:false,useWasm:false,disableFontFace:true})

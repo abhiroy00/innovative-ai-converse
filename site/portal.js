@@ -4,6 +4,20 @@ const presets=[
  'Use warm, professional English. Answer directly in two short sentences. No emojis or sales pitch. Ask one helpful follow-up only if necessary. If something is uncertain, offer to connect the customer with the team.',
  'सरल हिन्दी में जवाब दें। ग्राहक को “आप” कहें। एक या दो वाक्य लिखें। एक बार में एक ही सवाल पूछें। अगर कीमत या समय मालूम न हो तो टीम से पुष्टि करने को कहें।'
 ]
+const guides={
+ 'Web & software agency':'Ask what the customer wants users to do. Clarify platform and scope before quoting. Avoid promising launch dates.',
+ 'Interior design':'Start with room type and locality. Ask for approximate area before discussing a site visit.',
+ 'Real estate':'Clarify rent or purchase, preferred locality and budget. Verify availability before offering a visit.',
+ 'Coaching centre':'Ask which course or exam and preferred batch. Use published fees only. Never promise results.',
+ 'Travel agency':'Ask for destination, dates and group size. Confirm current availability before discussing booking.',
+ 'Salon & beauty':'Ask for the service and preferred date. A requested time is not a confirmed appointment.',
+ 'Furniture store':'Clarify dimensions, material and delivery area. Check stock before offering dispatch.',
+ 'Solar installation':'Ask whether the property is residential or commercial and approximate usage. Avoid savings guarantees.',
+ 'Photography':'Clarify event date, location and duration. Check availability before discussing a package.',
+ 'Wholesale & retail':'Ask for product and quantity. Confirm order minimums, stock and shipping before quoting.'
+}
+for(const name of Object.keys(guides))el('industry').add(new Option(name,name))
+el('industry').onchange=()=>{el('industryHint').textContent=guides[el('industry').value]||''}
 let current,dirty=false,busy=false
 async function call(path,body={}){
  const r=await fetch('/api/portal/'+path,{signal:path==='qr'?AbortSignal.timeout(12000):undefined,method:'POST',headers:{'X-Local':'1','Content-Type':'application/json'},body:JSON.stringify(body)})
@@ -23,6 +37,7 @@ el('compose').onclick=()=>{
  el('persona').value=[
   'You are the WhatsApp assistant for '+current.name+'. Use '+el('voice').value+'. Keep answers short and ask one useful follow-up at a time.',
   'Services: '+offer,
+  guides[el('industry').value]||'',
   hours?'Opening hours: '+hours:'',
   el('handoff').value.trim(),
   'Use only approved information. Never invent prices, availability or booking confirmations. If unsure, say the team needs to confirm.'

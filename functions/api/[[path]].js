@@ -1,3 +1,4 @@
+import {manageTeam,memberAPI} from '../../cloud/team.js'
 import {security,factor,record} from '../../cloud/security.js'
 import {overview,providerSetup} from '../../cloud/health.js'
 import {devices,activity} from '../../cloud/devices.js'
@@ -48,6 +49,7 @@ export async function onRequest(ctx){
   const sql=(q,...args)=>db.prepare(q).bind(...args)
   const rows=async(q,...args)=>(await sql(q,...args).all()).results
   const ip=(await hash(request.headers.get('CF-Connecting-IP')||'local')).slice(0,24)
+  if(route==='team')return await memberAPI(db,d,request,ip,json,bad,cookie)
   if(route==='ask'){
    try{return json({reply:await ask(ctx,d,ip)})}catch{return json({reply:null})}
   }
@@ -123,6 +125,10 @@ export async function onRequest(ctx){
    const c=await sql(withUsage+'WHERE a.id=?',month(),id).first()
    if(!c)return bad('Please sign in.',401)
    const client=detail(c)
+   if(route==='portal/team'){
+    const result=await manageTeam(db,client,d)
+    return result?json(result):bad('Check available seats, active plan and member details.')
+   }
    if(route==='portal/security'){
     const r=await security(env,id,sid,d,request)
     return r?json(r):bad('Check your password and current code. Setup expires after ten minutes.')
