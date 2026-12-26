@@ -62,7 +62,7 @@ export async function memberAPI(db,d,request,ip,json,bad,cookie){
  if(typeof d.thread!=='string'||!Number.isInteger(d.revision))return bad('Select a conversation.')
  if(d.action==='claim'||d.action==='resume'){
   const take=d.action==='claim'
-  const changed=await sql(db,"UPDATE sales_contacts SET paused=?,follow=0,consent=0,revision=revision+1,updated=?,reason=CASE WHEN ?=0 AND reason='Human requested' THEN '' ELSE reason END WHERE "+scope+" AND thread=? AND revision=? AND optout=0 AND EXISTS(SELECT 1 FROM team_members WHERE token=? AND expires>?) RETURNING thread",+take,now,+take,...args,d.thread,d.revision,sid,now).first()
+  const changed=await sql(db,"UPDATE sales_contacts SET paused=?,follow=0,consent=0,revision=revision+1,updated=?,reason=CASE WHEN reason='Human requested' THEN '' ELSE reason END WHERE "+scope+" AND thread=? AND revision=? AND optout=0 AND EXISTS(SELECT 1 FROM team_members WHERE token=? AND expires>?) RETURNING thread",+take,now,...args,d.thread,d.revision,sid,now).first()
   if(!changed)return bad('Conversation changed or unavailable.',409)
   await sql(db,'INSERT INTO sales_events VALUES(?,?,?,?,?)',m.account,d.thread,take?'Team takeover':'Team resumed',now,m.name).run()
   return json({ok:true})

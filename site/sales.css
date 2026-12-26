@@ -70,3 +70,4 @@
 #view progress{width:100%;accent-color:#08785e}
 #view #balanceAlerts{width:auto}
 #negotiation p{overflow-wrap:anywhere}
+#handoffAlert{background:#813c14;color:white;margin:12px 0;width:100%}.smartDesk{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,365px),1fr));gap:15px;align-items:start}.smartDesk .card{min-width:0;margin:0;overflow-wrap:anywhere}.smartDesk details{padding:13px 0;border-top:1px solid #d9e4df}.smartDesk summary{font-weight:650;cursor:pointer}.smartDesk textarea,.smartDesk select{width:100%;margin-top:10px}.smartStats{display:grid;grid-template-columns:1fr 1fr;gap:10px}.smartStats div{padding:12px;background:#eef7f2;border-radius:12px}.smartStats strong{display:block;font-size:24px}.smartRow{display:grid;grid-template-columns:86px 1fr 35px;align-items:center;gap:8px;margin:8px 0}.smartRow progress{width:100%;accent-color:#087858}

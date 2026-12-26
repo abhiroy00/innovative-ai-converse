@@ -86,3 +86,15 @@ Background checks depend on successful authenticated WhatsApp runner polls. At m
 **Branding**
 
 Operations → Portal branding changes the shared name, monogram and accent on the client portal, recovery, support and operations pages. Marketing, Sales Desk, admin login, provider screens and the domain retain their existing branding.
+
+## Phase 12 • Priority desk
+
+Open /sales#priority after client sign-in. Human requests appear before due reminders and scored chats. Scores use sales signals from the latest message, saved notes and recent history. The desk considers up to 300 open chats and the latest 1,500 workspace messages within 30 days, with up to 15 messages per buyer. Review suggested project and budget details before saving. A saved note can influence future replies. Edit or forget it in Inbox.
+
+Use Take over to acknowledge a human request. Automation stays paused until resumed. The in-app banner checks for updates every 30 seconds while visible. Optional browser notifications work for the current open tab subject to browser permission and background throttling.
+
+Follow-up suggestions are drafts. Check buyer consent and the latest context before copying. Meeting suggestions use available half-hour slots on the internal calendar Monday through Saturday in India time. Confirm with the buyer before reserving. External calendar availability is not checked. No invitation is sent.
+
+For voice notes, open Catalogue & media and upload permitted audio up to 1 MB, or select Review voice reply on an eligible incoming transcript. Correct the transcript, then draft a reply and verify all facts before sharing. Incoming QR media requires media support and opt-in. There is no automatic voice response.
+
+Conversion uses current buyer stages across the workspace. Closed win rate divides won deals by won plus lost deals. Buyer to win divides won deals by all buyers. These figures depend on keeping deal stages current.

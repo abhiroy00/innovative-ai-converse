@@ -99,12 +99,13 @@ function review(){
 }
 const itemList=items=>items.map(v=>'<div class="record">'+esc(v.sku)+' · '+esc(v.title)+' · '+money(v.price)+' · '+v.stock+' available</div>').join('')
 function media(){
+ const incoming=voiceBuyer;voiceBuyer=null
  return '<div class="cols">'+card('Add or update an item','<label>SKU<input id="code" placeholder="WEB01"></label><label>Product or service<input id="title"></label><label>Rate in INR<input type="number" min="0.01" step="0.01" id="price"></label><label>Stock or service capacity<input id="stock" type="number" min="0"></label><label>Search tags<input id="tags" placeholder="blue leather sofa"></label>'+actions(button('catalog','Save rate','',true))+empty('Reuse a SKU to update it. Set stock to zero to hide an item from matches.'))+
  card('Voice notes & product photos',empty('Review only. AI receives the file for processing. QR transcripts and product tags are stored for review. No media reply is sent. Confirm permission before enabling or uploading.')+
  '<label><input id="permission" type="checkbox">I have permission to process this media.</label>'+
  (data.qrTest?actions(button('enableMedia',data.media?'Disable incoming QR media':'Enable incoming QR media')):'')+
  '<input type="file" id="upload" aria-label="Photo or audio" accept="image/jpeg,audio/ogg,audio/wav,audio/webm,audio/mp4">'+empty('JPEG, OGG, WAV, WebM or M4A up to 1 MB. Vision requires an enabled model.')+
- actions(button('media','Analyse file','',true))+'<label>Catalogue search<input id="query"></label>'+actions(button('search','Find similar items'))+'<div id="analysis" role="status"></div>')+'</div>'+card('Rate card',itemList(data.catalog)||empty('No items yet.'))
+ actions(button('media','Analyse file','',true))+'<label>Catalogue search<input id="query"></label>'+actions(button('search','Find similar items'))+'<div id="analysis" role="status">'+(incoming?voiceEditor(incoming.latest.slice(13),incoming):'')+'</div>')+'</div>'+card('Rate card',itemList(data.catalog)||empty('No items yet.'))
 }
 function report(){
  const s=data.summary,t=data.totals
@@ -129,6 +130,7 @@ async function render(){
  const tab=location.hash.slice(1)||'inbox'
  document.querySelectorAll('#tabs a').forEach(a=>a.classList.toggle('active',a.hash==='#'+tab))
  $('mobileTabs').value='#'+tab
+ if(tab==='priority')return priorityDesk()
  if(tab==='growth'){
   const result=await api('growth',{days:reportDays})
   if(location.hash==='#growth')$('view').innerHTML=growthView(result)
@@ -168,6 +170,7 @@ async function refresh(){
  const n=++seq,result=await api('board')
  if(n!==seq)return
  data=result
+ handoffAlert(data.handoffs)
  balanceBanner(data.balances)
  $('changes').hidden=true
  if(!contact())selected=data.contacts[0]?.thread||''
@@ -180,6 +183,7 @@ async function refresh(){
 }
 async function handle(a,key){
  const c=contact()
+ if(a.startsWith('smart'))return smartAction(a,key)
  if(a==='period'){reportDays=Number(key);return render()}
  if(['growthSettings','ownerCode','ownerOff','sheetKey','sheetOff','reviewBalance'].includes(a))return changeGrowth(a,key)
  if(a==='negotiate'){
@@ -322,7 +326,7 @@ async function handle(a,key){
   }else d.text=$('query').value
   const r=await api(a,d)
   if(!$('analysis'))return
-  $('analysis').innerHTML='<p>'+esc(r.text||'')+'</p>'+ (d.kind==='audio'?empty('Review the transcript and confirm quantities before quoting.'):itemList(r.items)||empty('No available match. Request additional details.'))
+  $('analysis').innerHTML='<p>'+esc(r.text||'')+'</p>'+ (d.kind==='audio'?voiceEditor(r.text):itemList(r.items)||empty('No available match. Request additional details.'))
   return
  }
  await api(a,d)
@@ -351,9 +355,10 @@ $('view').onclick=e=>{
 }
 $('refresh').onclick=$('changes').onclick=()=>run(refresh)
 setInterval(async()=>{
- if(!data||document.hidden||busy)return
+ if(!data||(document.hidden&&!notifyHandoffs)||busy)return
  try{
   const pulse=await api('pulse')
+  handoffAlert(pulse.handoffs)
   balanceBanner(pulse.balances)
   const last=Math.max(0,...data.contacts.map(c=>c.last_in))
   if(pulse.last>last||Number(pulse.due)!==data.contacts.filter(due).length||data.contacts.some(c=>c.follow&&c.follow<=Date.now()&&c.follow>Date.now()-31000))$('changes').hidden=false
@@ -529,3 +534,85 @@ async function changeGrowth(a,key){
  await render()
  feedback('Updated. No customer message was sent.')
 }
+
+let notifyHandoffs=false,lastHandoff=0
+let prioritiesView,voiceBuyer=null,priorityPage=0,priorityMode='all'
+const indianSlot=v=>new Date(v).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',weekday:'short',day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})+' IST'
+function handoffAlert(info){
+ const banner=$('handoffAlert')
+ banner.hidden=!info?.waiting
+ if(info?.waiting&&notifyHandoffs&&info.latest>lastHandoff&&Notification.permission==='granted'){
+  try{
+   const alert=new Notification('Sales desk',{body:'A customer requested a person. Open the priority desk.',tag:'sales-handoff'})
+   alert.onclick=()=>{window.focus();banner.click();alert.close()}
+  }catch{notifyHandoffs=false}
+ }
+ lastHandoff=Math.max(lastHandoff,info?.latest||0)
+ if(info?.waiting){
+  banner.textContent=info.waiting+' waiting for a person · Review now →'
+  banner.onclick=()=>{priorityMode='human';priorityPage=0;if(location.hash==='#priority')run(priorityDesk);else location.hash='priority'}
+ }
+}
+function voiceEditor(text,incoming){
+ return '<label>Check the transcript<textarea id="voiceText" data-thread="'+esc(incoming?.thread||'')+'" data-revision="'+esc(incoming?.revision||'')+'" maxlength="750">'+esc(text)+'</textarea></label>'+empty('Correct names, amounts and dates before drafting. No reply will be sent.')+actions(button('smartVoice','Draft a reply','',true))+'<div id="voiceOutput"></div>'
+}
+async function priorityDesk(){
+ const result=await api('priority')
+ if(location.hash!=='#priority')return
+ prioritiesView=result
+ drawPriority()
+}
+function drawPriority(){
+ const {ranked,stages,slots}=prioritiesView
+ const won=stages.Won||0,closed=won+(stages.Lost||0),total=Object.values(stages).reduce((n,x)=>n+x,0)
+ const list=ranked.filter(c=>priorityMode==='all'||(priorityMode==='human'?c.paused:priorityMode==='due'?c.due:c.reason==='Meeting'))
+ priorityPage=Math.min(priorityPage,Math.max(0,Math.ceil(list.length/10)-1))
+ const cards=list.slice(priorityPage*10,priorityPage*10+10).map(c=>{
+  const i=ranked.indexOf(c)
+  const title=label(c.thread)+' · '+(c.paused?'Human requested':c.score+'/100')
+  const intro=tag(c.stage)+(c.due?tag('Reminder due',true):'')+'<p>'+esc(c.latest)+'</p>'+empty(date(c.last_in))
+  if(c.paused)return card(title,intro+empty('Automated replies are paused. Take over and reply privately in WhatsApp.')+actions(button('smartClaim','Take over',i,true)+openChat(c.thread)))
+  const voice=c.latest.startsWith('Voice draft: ')?actions(button('smartTranscript','Review voice reply',i,true)):''
+  const reasons=c.signals.map(s=>tag(s.reason+' +'+s.points)).join('')
+  const available=c.appointment?empty('Booked · '+indianSlot(c.appointment)):'<details><summary>Find a meeting time</summary>'+empty('Suggested 30-minute slots, Monday to Saturday. Only internal bookings are checked.')+'<select id="smartSlot'+i+'" aria-label="Available time">'+slots.map(v=>'<option value="'+v+'">'+indianSlot(v)+'</option>').join('')+'</select>'+actions(button('smartBook','Reserve confirmed slot',i))+'</details>'
+  return card(title,intro+voice+reasons+'<p><strong>'+esc(c.next)+'</strong></p>'+
+   (c.draft?'<details><summary>Suggested follow-up</summary><p>'+esc(c.draft)+'</p>'+empty('Review context and permission before contacting this buyer.')+actions(button('smartCopy','Copy draft',i))+'</details>':empty('Review this conversation manually before taking action.'))+
+   '<details><summary>Buyer memory · review before saving</summary>'+empty('Check historical details with the buyer. Remove outdated or sensitive facts. Saved notes may inform future replies.')+'<textarea aria-label="Buyer memory" maxlength="500" id="smartMemory'+i+'">'+esc(c.proposed)+'</textarea>'+actions(button('smartSave','Save reviewed memory',i))+'</details>'+available+actions(openChat(c.thread)))
+ }).join('')
+ const stats=[['All buyers',total],['Won',won],['Closed win rate',closed?(100*won/closed).toFixed(1)+'%':'—'],['Buyer to win',total?(100*won/total).toFixed(1)+'%':'—']]
+ $('view').innerHTML='<div class="smartDesk">'+card('Sales conversion', '<div class="smartStats">'+stats.map(([name,v])=>'<div><small>'+name+'</small><strong>'+v+'</strong></div>').join('')+'</div>'+empty('All-time current stages. Closed win rate uses won and lost deals. Buyer to win uses all buyers.')+
+ Object.entries(stages).map(([k,n])=>'<div class="smartRow"><span>'+esc(k)+'</span><progress max="'+total+'" value="'+n+'"></progress><b>'+n+'</b></div>').join(''))+
+ card('Next conversations',('Notification' in window?actions(button('smartNotify',notifyHandoffs?'Disable browser alerts':'Enable browser alerts'))+empty('For new human requests while this tab stays open. Background tabs may be delayed.'):'')+empty('Human requests first, then due reminders and high scores. Scores reflect sales signals, not purchase probability. Up to 300 open chats and 1,500 messages from the last 30 days.')+actions([['all','All'],['human','Human requests'],['due','Due now'],['meeting','Meetings']].map(([key,title])=>button('smartFilter',title,key,key===priorityMode)).join(''))+empty(list.length+' matching chats'))+
+ (cards||card('All caught up',empty('No conversations match this filter.')))+actions((priorityPage?button('smartPage','Previous','-1'):'')+((priorityPage+1)*10<list.length?button('smartPage','Next','1'):''))+'</div>'
+}
+async function smartAction(a,key){
+ if(a==='smartNotify'){
+  if(notifyHandoffs)notifyHandoffs=false
+  else if(await Notification.requestPermission()==='granted')notifyHandoffs=true
+  else throw Error('Browser notifications unavailable. The in-app banner stays active.')
+  drawPriority();return
+ }
+ if(a==='smartVoice'){
+  const text=$('voiceText').value
+  const result=await api('voiceDraft',{text,confirm:true,thread:$('voiceText').dataset.thread,revision:Number($('voiceText').dataset.revision)})
+  if($('voiceOutput')&&$('voiceText').value===text)$('voiceOutput').innerHTML=tag(result.ai?'AI draft':'Suggested reply')+'<p>'+esc(result.draft)+'</p>'+actions(button('smartVoiceCopy','Copy reply'))
+  return
+ }
+ if(a==='smartVoiceCopy'){await navigator.clipboard.writeText($('voiceOutput').querySelector('p').textContent);feedback('Draft copied.');return}
+ if(a==='smartFilter'){priorityMode=key;priorityPage=0;drawPriority();return}
+ if(a==='smartPage'){priorityPage+=Number(key);drawPriority();$('view').scrollIntoView();return}
+ const c=prioritiesView.ranked[key]
+ const d={thread:c.thread,revision:c.revision}
+ if(a==='smartTranscript'){voiceBuyer=c;location.hash='media';return}
+ if(a==='smartCopy'){await navigator.clipboard.writeText(c.draft);feedback('Draft copied.');return}
+ if(a==='smartClaim')await api('claim',d)
+ if(a==='smartSave')await api('memory',{...d,memory:$('smartMemory'+key).value})
+ if(a==='smartBook'){
+  const at=Number($('smartSlot'+key).value)
+  if(!confirm('Has the buyer confirmed '+indianSlot(at)+'? Reserve this internal slot?'))return
+  await api('book',{...d,at})
+ }
+ await refresh()
+ feedback(a==='smartClaim'?'Taken over. AI stays paused.':'Saved. No customer message was sent.')
+}
+$('view').addEventListener('input',e=>{if(e.target.id==='voiceText')$('voiceOutput').replaceChildren()})
