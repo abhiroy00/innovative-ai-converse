@@ -6,9 +6,9 @@
 <label>Email<input required id="email" type="email" autocomplete="username"></label>
 <label>Password<input required id="password" type="password" autocomplete="current-password"></label>
 <label>Authenticator or recovery code <small>Only if two-step login is enabled</small><input id="otpLogin" type="text" autocomplete="one-time-code" maxlength="24"></label>
-<button>Sign in</button><div id="authError" role="alert"></div><a href="/team">Team member sign-in</a> · <a href="/start">Request a free trial ↗</a></form></section>
+<button>Sign in</button><div id="authError" role="alert"></div><a href="/recover">Forgot password?</a> · <a href="/team">Team member sign-in</a> · <a href="/start">Request a free trial ↗</a></form></section>
 <main id="portal" hidden>
-<header><div class="identity"><img src="/logo.svg" alt="" width="36" height="36"><div><small>INNOVATIVE AI</small><strong id="company"></strong></div></div><div class="actions"><a href="/sales" class="btn">Sales desk ↗</a><button id="exit" class="light">Sign out</button></div></header>
+<header><div class="identity"><img src="/logo.svg" alt="" width="36" height="36"><div><small>INNOVATIVE AI</small><strong id="company"></strong></div></div><div class="actions"><a href="/support" class="btn">Support</a><a href="/sales" class="btn">Sales desk ↗</a><button id="exit" class="light">Sign out</button></div></header>
 <div class="row titleRow"><h1>WhatsApp assistant</h1><span id="state" class="tag warn">Off</span></div>
 <section id="welcomeTrial" class="card" hidden><small>STARTER TRIAL</small><h2 id="trialEnd"></h2><p>No automatic charges. Test a reply before connecting your number.</p>
 <div class="actions"><a href="#knowledgeCard">1. Add knowledge</a><a href="#styleCard">2. Set tone</a><a href="#trial">3. Test</a><a href="#linkCard">4. Connect</a><a href="#activate">5. Activate</a></div></section>
@@ -100,4 +100,4 @@
 <section id="activate" class="card row activation"><div><h2 id="activationTitle">Auto-replies are off</h2><p id="reason"></p></div><button id="toggle" disabled>Turn on auto-replies</button></section>
 <div id="notice" role="status" aria-live="polite"></div>
 <details class="card"><summary>My plan &amp; recent replies</summary><div class="row" id="summary"></div><div class="scroll"><table><thead><tr><th>Time</th><th>Customer</th><th>Reply</th><th>Status</th></tr></thead><tbody id="events"></tbody></table></div><small>Latest 50 text requests. Sent means accepted by the provider.</small></details>
-</main><script src="/knowledge-editor.js"></script><script src="/portal.js"></script></body></html>
+</main><script src="/brand.js"></script><script src="/knowledge-editor.js"></script><script src="/portal.js"></script></body></html>

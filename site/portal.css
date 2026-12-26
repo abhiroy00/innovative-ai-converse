@@ -136,3 +136,6 @@
 #securityCard input[type=checkbox]{width:auto}
 #securityCard button{margin-top:12px}
 #securityError{color:#a33814}
+body.tone-blue .mark,body.tone-blue button:not(.light):not(.pause){background:#2256a0;color:white}
+body.tone-plum .mark,body.tone-plum button:not(.light):not(.pause){background:#773c78;color:white}
+.identity .mark{margin:0;padding:6px;display:grid;place-items:center;min-width:36px;border-radius:10px}

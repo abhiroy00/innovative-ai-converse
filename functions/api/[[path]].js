@@ -1,5 +1,6 @@
 import {sheetData} from '../../cloud/growth.js'
 import {website} from '../../cloud/website.js'
+import {brand,recovery,service,maintenance} from '../../cloud/service.js'
 import {signup,review,referral} from '../../cloud/trials.js'
 import {manageTeam,memberAPI} from '../../cloud/team.js'
 import {security,factor,record} from '../../cloud/security.js'
@@ -40,7 +41,9 @@ export async function onRequest(ctx){
    if(!token||Number(request.headers.get('Content-Length'))>1450000)return bad('Forbidden',403)
    const body=await request.text()
    if(body.length>1450000)return bad('Too large',413)
-   const result=await relay(env,token,JSON.parse(body))
+   const payload=JSON.parse(body)
+   const result=await relay(env,token,payload)
+   if(result&&payload.action==='poll'&&ctx.waitUntil)ctx.waitUntil(maintenance(env).catch(()=>{}))
    return result?json(result):bad('Forbidden',403)
   }catch{return bad('Runner unavailable',503)}
  }
@@ -57,6 +60,8 @@ export async function onRequest(ctx){
   const sql=(q,...args)=>db.prepare(q).bind(...args)
   const rows=async(q,...args)=>(await sql(q,...args).all()).results
   const ip=(await hash(request.headers.get('CF-Connecting-IP')||'local')).slice(0,24)
+  if(route==='brand')return json(await brand(db))
+  if(route==='recovery')return await recovery(db,d,ip,json,bad)
   if(route==='signup')return await signup(db,d,ip,json,bad)
   if(route==='team')return await memberAPI(db,d,request,ip,json,bad,cookie)
   if(route==='ask'){
@@ -119,6 +124,7 @@ export async function onRequest(ctx){
    return json(guest?await portal(c.id):{logged:true},200,cookie(key,t,age))
   }
   if(!logged)return bad('Please sign in.',401)
+  if(route==='portal/service'||route==='service')return await service(env,id,d,json,bad)
   if(guest)await activity(db,sid,request).catch(()=>{})
   if(route==='portal/devices'||route==='clients/devices'){
    const account=guest?id:d.id

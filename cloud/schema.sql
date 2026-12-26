@@ -67,3 +67,13 @@ CREATE TABLE IF NOT EXISTS trial_requests(id TEXT PRIMARY KEY,email TEXT UNIQUE 
 CREATE TABLE IF NOT EXISTS referral_links(account TEXT PRIMARY KEY,code TEXT UNIQUE NOT NULL);
 CREATE INDEX IF NOT EXISTS trial_refs ON trial_requests(referrer,started);
 CREATE TRIGGER IF NOT EXISTS trial_claim AFTER INSERT ON accounts WHEN EXISTS(SELECT 1 FROM trial_requests WHERE id=NEW.id AND email=NEW.email) BEGIN UPDATE trial_requests SET started=NEW.created,ends=NEW.renew,token=NULL,expires=NULL WHERE id=NEW.id; END;
+CREATE TABLE IF NOT EXISTS service_cases(id TEXT PRIMARY KEY,account TEXT NOT NULL,subject TEXT NOT NULL,state TEXT NOT NULL,updated INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS service_inbox ON service_cases(account,updated DESC);
+CREATE TABLE IF NOT EXISTS service_posts(id INTEGER PRIMARY KEY,case_id TEXT NOT NULL,staff INTEGER NOT NULL,body TEXT NOT NULL,at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS service_thread ON service_posts(case_id,id);
+CREATE TABLE IF NOT EXISTS recovery_requests(account TEXT PRIMARY KEY,requested INTEGER NOT NULL,digest TEXT UNIQUE,expires INTEGER);
+CREATE TRIGGER IF NOT EXISTS invalidate_recovery AFTER UPDATE OF hash,email ON accounts WHEN NEW.hash<>OLD.hash OR NEW.email<>OLD.email BEGIN DELETE FROM recovery_requests WHERE account=NEW.id; DELETE FROM sessions WHERE account=NEW.id; DELETE FROM factor_pending WHERE account=NEW.id; END;
+CREATE TABLE IF NOT EXISTS service_brand(id INTEGER PRIMARY KEY,name TEXT NOT NULL,initials TEXT NOT NULL,tone TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS service_cash(reference TEXT PRIMARY KEY,account TEXT NOT NULL,paise INTEGER NOT NULL,at INTEGER NOT NULL,voided INTEGER);
+CREATE TABLE IF NOT EXISTS service_mail(id TEXT PRIMARY KEY,account TEXT,kind TEXT,at INTEGER,state TEXT);
+CREATE TABLE IF NOT EXISTS service_clock(id INTEGER PRIMARY KEY,at INTEGER);

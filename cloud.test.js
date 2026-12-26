@@ -524,3 +524,95 @@ test('trial approval, expiring invitation, single claim and referral attribution
  assert.equal(profile.client.trial,true)
  assert.equal(profile.client.active,true)
 })
+
+import {maintenance} from './cloud/service.js'
+async function serviceFixture(t){
+ const db=new DatabaseSync(':memory:')
+ t.after(()=>db.close())
+ db.exec(readFileSync('./cloud/schema.sql','utf8'))
+ const DB={prepare(q){const s=db.prepare(q);return {bind(...a){return {first:()=>s.get(...a),run:()=>s.run(...a),all:()=>({results:s.all(...a)})}}}},batch(stmts){return stmts.map(s=>s.run())}}
+ const env={DB},origin='https://example.test'
+ for(const id of ['admin','a','b']){
+  db.prepare("INSERT INTO accounts(id,email,name,hash,plan,enabled,renew,created) VALUES(?,?,?,'unused','Starter',1,?,?)").run(id,id+'@example.org',id,Date.now()+7*86400000,Date.now())
+  db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(await hash(id),id,Date.now()+90000)
+ }
+ const call=async(id,action,data={},endpoint=id==='admin'?'service':'portal/service')=>onRequest({request:new Request(origin+'/api/'+endpoint,{method:'POST',body:JSON.stringify({action,...data}),headers:{cookie:(id==='admin'?'__Host-owner=':'__Host-client=')+id,origin,'X-Local':'1'}}),env})
+ return {db,env,call}
+}
+test('ticket ownership, responses, closure and client permissions',async t=>{
+ const {call}=await serviceFixture(t)
+ const {id}=await (await call('a','new',{subject:'Setup',body:'Hello'})).json()
+ assert.ok(id)
+ assert.equal((await call('b','thread',{id})).status,404)
+ assert.equal((await call('b','reply',{id,body:'Hi'})).status,404)
+ assert.equal((await call('b','brand',{name:'Hello'})).status,403)
+ assert.equal((await call('admin','reply',{id,body:'Welcome'})).status,200)
+ const ticket=await (await call('a','thread',{id})).json()
+ assert.equal(ticket.posts.length,2)
+ assert.equal(ticket.item.state,'Answered')
+ await call('a','close',{id})
+ assert.equal((await call('admin','reply',{id,body:'No'})).status,400)
+ assert.equal((await call('a','reopen',{id})).status,200)
+ const data=await (await call('b','list')).json()
+ assert.deepEqual(data.cases,[])
+ assert.equal(data.accounts,undefined)
+})
+test('recovery links expire, are single use, revoke sessions and preserve authenticator',async t=>{
+ const {call,db}=await serviceFixture(t)
+ const request=email=>call('','request',{email},'recovery')
+ for(const email of ['admin@example.org','absent@example.org','a@example.org'])assert.equal((await request(email)).status,200)
+ assert.equal(db.prepare('SELECT count(*) n FROM recovery_requests').get().n,1)
+ db.exec("INSERT INTO login_factors VALUES('a','factor',NULL,0)")
+ const issue=async()=> (await (await call('admin','issue',{id:'a',verified:true})).json()).token
+ const reset=token=>call('','reset',{token,password:'new-long-password'},'recovery')
+ const first=await issue()
+ assert.equal(first.length,64)
+ db.exec('UPDATE recovery_requests SET expires=1')
+ assert.equal((await reset(first)).status,409)
+ const token=await issue()
+ assert.equal((await reset(token)).status,200)
+ assert.equal((await reset(token)).status,409)
+ assert.equal((await call('a','list')).status,401)
+ assert.equal((await call('b','list')).status,200)
+ assert.equal(db.prepare('SELECT secret FROM login_factors').get().secret,'factor')
+})
+test('cash entries deduplicate, void and exclude trial plan value',async t=>{
+ const {db,call}=await serviceFixture(t)
+ db.exec("INSERT INTO trial_requests(id,email,name,requested,started,ends) SELECT id,email,name,created,created,renew FROM accounts WHERE id='a'")
+ const payment={id:'b',reference:'Ref123',paise:299900}
+ assert.equal((await call('admin','record',payment)).status,200)
+ assert.equal((await call('admin','record',payment)).status,409)
+ const summary=async()=> (await (await call('admin','list')).json())
+ const s=await summary()
+ assert.equal(s.monthly,2999)
+ assert.equal(s.totals.recent,299900)
+ await call('admin','void',{id:'REF123'})
+ assert.equal((await summary()).totals.total,0)
+ assert.equal((await call('admin','brand',{name:'Agency',initials:'AG',tone:'blue'})).status,200)
+ assert.equal((await summary()).brand.name,'Agency')
+})
+test('service mail is opt-in and sends each trial milestone once with a mocked provider',async t=>{
+ const {db,env,call}=await serviceFixture(t)
+ db.exec("INSERT INTO trial_requests(id,email,name,requested,started,ends) SELECT id,email,name,created,created,renew FROM accounts WHERE id='a'")
+ const original=globalThis.fetch
+ t.after(()=>globalThis.fetch=original)
+ const sent=[]
+ globalThis.fetch=async(url,opts)=>{sent.push(JSON.parse(opts.body));return Response.json({id:'mock'})}
+ await maintenance(env)
+ assert.equal(sent.length,0)
+ Object.assign(env,{SERVICE_MAIL:'on',SERVICE_FROM:'demo@example.org',RESEND_API_KEY:'mock',SERVICE_ORIGIN:'https://example.org'})
+ const tick=async()=>{db.exec('DELETE FROM service_clock');await maintenance(env)}
+ await tick();await tick()
+ assert.equal(sent.length,1)
+ assert.match(sent[0].subject,/Welcome/)
+ await call('','request',{email:'b@example.org'},'recovery')
+ for(const hours of [48,12]){
+  const end=Date.now()+hours*3600000
+  db.exec("UPDATE trial_requests SET ends="+end+";UPDATE accounts SET renew="+end+" WHERE id='a'")
+  await tick();await tick()
+ }
+ assert.equal(sent.length,4)
+ assert.match(sent[1].text,/recover#token=/)
+ assert.match(sent[2].subject,/Trial reminder/)
+ assert.match(sent[3].subject,/Final day/)
+})

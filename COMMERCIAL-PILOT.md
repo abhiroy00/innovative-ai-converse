@@ -64,3 +64,25 @@ For an existing Razorpay subscription, signed webhook events trigger a provider 
 3. Within 24 hours the client opens the link, enters the invited email and sets a password. A successful claim starts seven days of Starter access with one browser session and the standard 500 monthly replies. There is no automatic charge. Trial accounts are excluded from monthly plan value.
 4. Sign in at /portal, add knowledge, set a tone, preview a reply, connect an eligible number and enable replies. Test with a consenting contact. Trial expiry ends access to automation. To convert after confirming payment, select Manage, set the agreed plan and change the access date. Manual access does not collect money.
 5. Clients can open Plan details → Get referral link. The link leads to /start and tracks activated trials only. Referrers see a count. No rewards or payouts are configured.
+
+## Phase 11 • Operations and client support
+
+Open /operations after admin sign-in. Clients use /support after signing in at /portal. Refresh to check responses. Each ticket has a client-only conversation with support. Resolve or reopen it as needed. Avoid passwords, QR codes, personal customer details and payment credentials. The latest 100 tickets and latest 100 posts per conversation are displayed.
+
+**Client password recovery**
+
+Use /recover with the registered email. If email is disabled, the administrator verifies the owner independently, opens Operations → Recovery requests, issues a link and shares it privately with the registered address. Requests appear for 24 hours. A replacement link invalidates its predecessor. A successful reset invalidates the link and previous browser sessions while preserving two-step login. Links expire after 15 minutes. Admin and team accounts use separate credentials.
+
+**Payments and renewals**
+
+Record only independently verified INR receipts with unique references. Totals use entry time and exclude voided records. Voiding an entry does not refund money. Monthly plan value excludes trials and is separate from receipts. The register does not import provider transactions. For manual plans confirm payment and update access in Clients. For configured Razorpay subscriptions, signed webhooks and periodic checks refresh access from the existing provider subscription. The checks do not create subscriptions or initiate charges.
+
+**Service email and timing**
+
+Email is off by default. Configure a verified Resend sender in SERVICE_FROM, the API key in RESEND_API_KEY and the exact production HTTPS origin in SERVICE_ORIGIN without a trailing slash. Set SERVICE_MAIL to on only after testing a separate environment and reviewing recipients. Welcome messages apply to the first day of a Starter trial. Reminders run within the last three days and final day. Recovery emails contain private links. Accepted means provider acceptance only. Check recent email states in Operations. Failed sends require manual follow-up.
+
+Background checks depend on successful authenticated WhatsApp runner polls. At most once per minute, process up to four new emails and check one stale subscription. A stopped runner delays these tasks even when the web dashboard is available. Webhooks still run independently.
+
+**Branding**
+
+Operations → Portal branding changes the shared name, monogram and accent on the client portal, recovery, support and operations pages. Marketing, Sales Desk, admin login, provider screens and the domain retain their existing branding.
