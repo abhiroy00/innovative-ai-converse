@@ -59,6 +59,12 @@ test('pricing, approval, tenant isolation and verified sandbox collections',asyn
  await assert.rejects(call('approve',{quote:id}))
  const quote=(await call('draft',d)).id
  await call('approve',{quote})
+ const issued=await call('documents')
+ assert.equal(issued.docs.length,1)
+ assert.equal(issued.docs[0].kind,'proforma')
+ await call('proforma',{quote})
+ assert.equal((await call('documents')).docs[0].number,issued.docs[0].number)
+ assert.equal((await call('documents',{},'a','other')).docs.length,0)
  await assert.rejects(call('payment',{quote}))
  env.SALES_TEST_MERCHANTS=JSON.stringify({shop:{key:'rzp_test_example',secret:'test'}})
  const orig=globalThis.fetch
@@ -68,12 +74,18 @@ test('pricing, approval, tenant isolation and verified sandbox collections',asyn
  await call('payment',{quote})
  await assert.rejects(call('payment',{quote}))
  await call('sync',{quote});await reconcileQuote(env,item.id)
+ assert.equal((await call('documents')).docs.length,1)
  assert.equal((await call('board')).totals.collected,50000)
  item.currency='USD';await assert.rejects(call('sync',{quote}))
  item={...item,currency:'INR',status:'paid',amount_paid:200000}
  await call('sync',{quote})
  assert.equal((await call('board')).totals.open,0)
  assert.equal((await call('board')).totals.collected,200000)
+ await reconcileQuote(env,item.id)
+ const {docs}=await call('documents')
+ assert.equal(docs.length,2)
+ assert.equal(docs.find(x=>x.kind==='proforma').valid,false)
+ assert.equal(docs.find(x=>x.kind==='test').valid,true)
  assert.equal(db.prepare('select count(*) n from sales_collections').get().n,2)
 })
 test('20 synthetic intent examples',()=>{

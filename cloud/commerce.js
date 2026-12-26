@@ -1,4 +1,5 @@
-﻿import {random,hash} from './common.js'
+﻿import {issue} from './documents.js'
+import {random,hash} from './common.js'
 import {sql,requireSales as check,event} from './sales.js'
 const day=86400000
 function merchant(env,id){
@@ -26,7 +27,7 @@ export async function reconcileQuote(env,remote){
  await db.batch([
   sql(db,'INSERT OR IGNORE INTO sales_collections VALUES(?,?,?,?)',...args,Date.now()),
   sql(db,"UPDATE sales_quotes SET paid=?,status=? WHERE account=? AND id=? AND paid<?",value,full?'Paid':'Partial',...args),
-  ...(full?[sql(db,"UPDATE sales_contacts SET follow=0,revision=revision+1 WHERE account=? AND thread=? AND follow>0 AND EXISTS (SELECT 1 FROM sales_quotes WHERE id=? AND paid=? AND status='Paid')",quote.account,quote.thread,quote.id,value)]:[])
+  ...(full?[issue(db,quote.account,quote.id,'test',Date.now()),sql(db,"UPDATE sales_contacts SET follow=0,revision=revision+1 WHERE account=? AND thread=? AND follow>0 AND EXISTS (SELECT 1 FROM sales_quotes WHERE id=? AND paid=? AND status='Paid')",quote.account,quote.thread,quote.id,value)]:[])
  ])
  return true
 }
@@ -63,6 +64,12 @@ export async function commerce(env,c,contact,d){
   check(await sql(db,"INSERT INTO sales_delivery(quote,queued,digest,state) SELECT id,?,?,'Private link' FROM sales_quotes WHERE account=? AND thread=? AND id=? AND status='Approved' AND expires>? ON CONFLICT(quote) DO UPDATE SET digest=excluded.digest WHERE sales_delivery.state='Private link' AND sales_delivery.decision IS NULL RETURNING quote",now,await hash(token),id,t,row.id,now).first(),'Refresh to check the quote status.')
   return {token}
  }
+ if(d.action==='proforma'){
+  check(row.status==='Approved'&&row.expires>now)
+  await issue(db,id,row.id,'proforma',now).run()
+  check(await sql(db,"SELECT number FROM sales_documents WHERE account=? AND quote=? AND kind='proforma'",id,row.id).first(),'This quote is no longer eligible.')
+  return {ok:true}
+ }
  if(d.action==='queueQuote'){
   check(d.confirm===true&&t.startsWith('wa_')&&!contact.paused&&!contact.optout&&!['Won','Lost'].includes(contact.stage),'An active Meta chat and confirmation are required.')
   check(await sql(db,"INSERT OR IGNORE INTO sales_delivery(quote,queued) SELECT id,? FROM sales_quotes WHERE account=? AND thread=? AND id=? AND status='Approved' AND expires>? RETURNING quote",now,id,t,row.id,now).first(),'Approve the quote first or refresh its status.')
@@ -75,7 +82,9 @@ export async function commerce(env,c,contact,d){
  if(['approve','void'].includes(d.action)){
   check(d.action==='void'||row.status==='Draft'&&row.expires>now)
   const next=d.action==='approve'?'Approved':'Void'
-  check(await sql(db,"UPDATE sales_quotes SET status=? WHERE account=? AND thread=? AND id=? AND status IN ('Draft','Approved') AND NOT EXISTS(SELECT 1 FROM sales_delivery WHERE quote=sales_quotes.id AND state='Sending') RETURNING id",next,id,t,row.id).first())
+  const update=sql(db,"UPDATE sales_quotes SET status=? WHERE account=? AND thread=? AND id=? AND (status='Draft' OR (status='Approved' AND ?='Void')) AND NOT EXISTS(SELECT 1 FROM sales_delivery WHERE quote=sales_quotes.id AND state='Sending')",next,id,t,row.id,next)
+  const [changed]=await db.batch(next==='Approved'?[update,issue(db,id,row.id,'proforma',now)]:[update])
+  check(changed.meta?.changes??changed.changes)
   await event(db,id,t,next,row.id).run()
   return {ok:true}
  }

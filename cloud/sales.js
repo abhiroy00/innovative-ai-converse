@@ -1,4 +1,5 @@
-﻿import {insights,reviewLead} from './insights.js'
+﻿import {register} from './documents.js'
+import {insights,reviewLead} from './insights.js'
 import {profile} from './assistant.js'
 import {analyse,matches} from './media.js'
 import {commerce} from './commerce.js'
@@ -35,6 +36,7 @@ export async function sales(env,c,d){
  const db=env.DB,id=c.id,t=d.thread,now=Date.now()
  const q=(s,...a)=>sql(db,s,id,...a)
  if(['sources','reviewLead','importLeads'].includes(d.action))return sources(db,q,d,now)
+ if(d.action==='documents')return register(db,id)
  if(d.action==='pauseAll'){
   requireSales(d.confirm===true,'Confirm the pause first.')
   await db.batch([q("UPDATE assistants SET running=0,revision=revision+1,updated=unixepoch()*1000 WHERE account=?"),event(db,id,'','Paused workspace')])

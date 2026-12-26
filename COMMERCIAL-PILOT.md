@@ -30,3 +30,8 @@ Agents can see the latest message for up to 100 assigned buyers. Managers have t
 ## Remaining integrations and product work
 
 Official provider activation, real invoices and payments, approved outbound reminders, live Google Sheets and Calendar synchronization, URL ingestion, a verified WhatsApp owner command channel, voice-to-reply, automatic negotiation, additional phone numbers, reseller billing, full white label and external notifications are outside this release. Owner OTP is optional. Staff OTP and self-service forgotten-password recovery remain open.
+## Quotation and invoice register
+
+In Sales Desk → Quotes & payments, approve the draft and open Pro forma / PDF. The register keeps the original seller, amount, scope and reference. Older eligible approved quotes can generate a pro forma on demand. Expired, declined and void proposals cannot be printed from the register. Sales Desk → Invoices shows up to 300 recent documents and supports buyer, item and reference search.
+
+A full verified Razorpay sandbox collection creates one test invoice and replaces the printable pro forma. Partial collections keep the proposal open. These documents do not issue tax invoices, charge customers or send messages.

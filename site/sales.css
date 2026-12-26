@@ -62,3 +62,5 @@
 .safetyLine{padding:10px 0;border-bottom:1px solid #e2ebe6}
 #sales [data-action="pauseAll"]{background:#923b24;color:white}
 @media(max-width:750px){#sales #safetyCenter .cols{grid-template-columns:100%}#sales .safetyHead{padding:16px}}
+#docRows h3{overflow-wrap:anywhere}
+@media print{.invoice{padding:18px;overflow-wrap:anywhere}.invoice>strong{display:block;border:2px solid currentColor;padding:12px;letter-spacing:.08em}.invoice h2{margin:18px 0}.invoice hr{border:0;border-top:1px solid #aaa;margin:20px 0}}

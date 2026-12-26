@@ -57,3 +57,5 @@ CREATE INDEX IF NOT EXISTS access_recent ON access_events(account,at DESC);
 CREATE TABLE IF NOT EXISTS team_members(id TEXT PRIMARY KEY, account TEXT NOT NULL, name TEXT NOT NULL, role TEXT NOT NULL, invite TEXT UNIQUE, deadline INTEGER, login TEXT, token TEXT UNIQUE, expires INTEGER, created INTEGER);
 CREATE INDEX IF NOT EXISTS team_account ON team_members(account);
 CREATE TABLE IF NOT EXISTS team_assignments(account TEXT,thread TEXT,member TEXT,PRIMARY KEY(account,thread));
+CREATE TABLE IF NOT EXISTS sales_documents(account TEXT NOT NULL,quote TEXT NOT NULL,kind TEXT NOT NULL,number TEXT UNIQUE NOT NULL,issued INTEGER NOT NULL,seller TEXT NOT NULL,description TEXT NOT NULL,amount INTEGER NOT NULL,PRIMARY KEY(account,quote,kind));
+CREATE INDEX IF NOT EXISTS document_register ON sales_documents(account,issued DESC);

@@ -79,9 +79,10 @@ function quotes(){
  const form=data.catalog.length?'<label>Approved rate<select id="sku">'+data.catalog.map((r,i)=>'<option value="'+i+'">'+esc(r.title)+' · '+money(r.price)+' · '+r.stock+' available</option>').join('')+'</select></label><label>Quantity<input id="qty" type="number" min="1" value="1"></label><label>Scope and exclusions<textarea id="scope" maxlength="500" rows="3"></textarea></label>'+actions(button('draft','Create draft','',true)): '<a href="#media">Add catalogue rates first →</a>'
  const list=data.quotes.filter(q=>q.thread===selected)
  return card('New quotation',c?buyer()+form:empty('Select a buyer from the inbox.'))+card('Quote history',empty('For active Meta chats, approve and queue a quote. It sends once when the buyer replies “send quote” or “quotation bhejo”. Submitted means accepted by Meta, not confirmed delivery. Amounts are in INR. Print an approved quote to save a PDF. Test links never collect real payments.')+list.map(q=>{
-  const expired=q.expires<=Date.now(),btn=(a,l)=>button(a,l,q.id)
+  const expired=q.status!=='Paid'&&q.expires<=Date.now(),btn=(a,l)=>button(a,l,q.id)
   return '<div class="record">'+tag(q.status)+(q.delivery&&q.status!=='Void'?tag(q.delivery):'')+(q.decision?tag(q.decision):'')+(expired?tag('Expired',true):'')+' '+esc(q.id.slice(0,8))+' · Valid until '+date(q.expires)+'<p>'+esc(q.description)+'</p><strong>'+money(q.amount)+' · Test balance '+money(q.amount-q.paid)+'</strong>'+actions(
   (q.status==='Draft'&&!expired?btn('approve','Approve quote'):'')+
+  (q.status==='Approved'&&!expired&&q.decision!=='Declined'?btn('proforma','Pro forma / PDF'):'')+
   (['Draft','Approved'].includes(q.status)?btn('void','Void / revise'):'')+
   (!['Draft','Void'].includes(q.status)?btn('print','Print / PDF'):'')+
   (q.status==='Approved'&&!expired&&!c.paused&&!c.optout&&!q.decision&&(!q.delivery||q.delivery==='Private link')?btn('shareQuote',q.delivery?'Replace private link':'Create private link'):'')+
@@ -128,6 +129,15 @@ async function render(){
  const tab=location.hash.slice(1)||'inbox'
  document.querySelectorAll('#tabs a').forEach(a=>a.classList.toggle('active',a.hash==='#'+tab))
  $('mobileTabs').value='#'+tab
+ if(tab==='documents'){
+  const {docs}=await api('documents')
+  if(location.hash==='#documents'){
+   $('view').innerHTML=registerView(docs)
+   $('docFilter').oninput=()=>filterDocs(docs)
+   $('docKind').onchange=()=>filterDocs(docs)
+  }
+  return
+ }
  if(tab==='team'){
   const team=await teamAPI('list')
   if(location.hash==='#team')$('view').innerHTML=teamView(team)
@@ -164,6 +174,17 @@ async function refresh(){
 }
 async function handle(a,key){
  const c=contact()
+ if(a==='proforma'){
+  await api(a,{thread:selected,revision:c.revision,quote:key})
+  location.hash='documents'
+  return
+ }
+ if(a==='documentPDF'){
+  const {docs}=await api('documents')
+  const doc=docs.find(x=>x.number===key)
+  if(!doc?.valid)throw Error('Document unavailable. Refresh the register.')
+  return printDocument(doc)
+ }
  if(a==='askOwner'){
   $('ownerAnswer').textContent=ownerAnswer($('ownerQuestion').value)
   return
@@ -419,4 +440,28 @@ function ownerAnswer(text){
   return summary(list.filter(c=>new Date(c.last_in).toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata'})===today),'buyers active today (India time)')
  }
  return 'Try hot leads, today’s chats, complaints, payments, quotations, reminders, paused staff chats or won deals.'
+}
+function documentTitle(d){
+ return d.kind==='test'?'Test invoice':'Pro forma invoice'
+}
+function docList(docs){
+ return docs.map(d=>'<div class="record">'+tag(documentTitle(d))+' '+tag(d.decision==='Declined'?'Declined':d.valid?d.status:d.status==='Paid'?'Replaced by test invoice':d.status==='Void'?'Void':'Expired',!d.valid)+
+ '<h3>'+esc(d.number)+' · '+money(d.amount)+'</h3><small>'+esc(label(d.thread))+' · '+date(d.issued)+' · Quote '+esc(d.quote.slice(0,8))+'</small><p>'+esc(d.description)+'</p>'+
+ (d.valid?actions(button('documentPDF','Print / Save PDF',d.number,true)):'')+'</div>').join('')||empty('No documents here yet. Approve a quotation to create a pro forma invoice.')
+}
+function registerView(docs){
+ return card('Invoices · latest 300',empty('Pro forma invoices show the proposed amount. Full verified sandbox payments generate test invoices. No tax invoices or real payment receipts are issued.')+
+ '<div class="tools"><label>Search<input id="docFilter" type="search" placeholder="Buyer, reference or item"></label><label>Document<select id="docKind"><option value="">All documents</option><option value="proforma">Pro forma</option><option value="test">Test invoices</option></select></label><a href="#quotes">Open quotes ↗</a></div><div id="docRows">'+docList(docs)+'</div>')
+}
+function filterDocs(docs){
+ const term=$('docFilter').value.toLowerCase().trim(),kind=$('docKind').value
+ $('docRows').innerHTML=docList(docs.filter(d=>(!kind||d.kind===kind)&&[label(d.thread),d.number,d.quote,d.description].join(' ').toLowerCase().includes(term)))
+}
+function printDocument(d){
+ const fmt=t=>new Date(t).toLocaleDateString('en-IN',{dateStyle:'medium',timeZone:'Asia/Kolkata'})
+ const test=d.kind==='test'
+ $('print').innerHTML='<div class="invoice"><strong>'+(test?'SANDBOX · NO MONEY COLLECTED':'PRO FORMA · FOR REVIEW ONLY')+'</strong><h1>'+esc(d.seller)+'</h1><h2>'+documentTitle(d)+'</h2><p>'+esc(d.number)+' · Issued '+fmt(d.issued)+'</p><hr><p>Prepared for '+esc(label(d.thread))+'<br>Quotation '+esc(d.quote)+(test?'':'<br>Valid until '+fmt(d.expires))+'</p><h3>Items and scope</h3><p>'+esc(d.description)+'</p><hr><h2>Total · INR '+money(d.amount)+'</h2>'+
+ (test?'<p>Simulated payment verified · Test balance ₹0</p>':'<p>This proposal does not confirm a payment or booking.</p>')+'<p>For reference only. No tax invoice or payment receipt is issued.</p></div>'
+ $('print').className='ready'
+ window.print()
 }
