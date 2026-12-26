@@ -64,3 +64,9 @@
 @media(max-width:750px){#sales #safetyCenter .cols{grid-template-columns:100%}#sales .safetyHead{padding:16px}}
 #docRows h3{overflow-wrap:anywhere}
 @media print{.invoice{padding:18px;overflow-wrap:anywhere}.invoice>strong{display:block;border:2px solid currentColor;padding:12px;letter-spacing:.08em}.invoice h2{margin:18px 0}.invoice hr{border:0;border-top:1px solid #aaa;margin:20px 0}}
+.growthStats{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px;margin:18px 0}
+.growthStats div{background:#f0f7f4;border-radius:14px;padding:15px;overflow-wrap:anywhere}
+.growthStats strong{display:block;font-size:1.3rem;margin-top:6px}
+#view progress{width:100%;accent-color:#08785e}
+#view #balanceAlerts{width:auto}
+#negotiation p{overflow-wrap:anywhere}

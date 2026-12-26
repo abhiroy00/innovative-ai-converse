@@ -1,4 +1,5 @@
-﻿import {issue} from './documents.js'
+﻿import {priceFor} from './growth.js'
+import {issue} from './documents.js'
 import {random,hash} from './common.js'
 import {sql,requireSales as check,event} from './sales.js'
 const day=86400000
@@ -51,8 +52,11 @@ export async function commerce(env,c,contact,d){
   const item=await sql(db,'SELECT * FROM sales_catalog WHERE account=? AND sku=?',id,d.sku).first()
   check(item&&Number.isInteger(d.qty)&&d.qty>0&&d.qty<=Math.min(1000,item.stock)&&d.price===item.price,'Check the current rate and availability.')
   check(typeof d.scope==='string'&&d.scope.length<=500)
-  const description=item.title+' × '+d.qty+' @ INR '+(item.price/100).toFixed(2)+'\n'+d.scope.trim()
-  const result=await q("INSERT OR IGNORE INTO sales_quotes(account,thread,id,at,expires,description,amount,status) VALUES(?,?,?,?,?,?,?,'Draft') RETURNING id",crypto.randomUUID(),now,now+7*day,description,item.price*d.qty).first()
+  const discount=d.discount??0
+  const cap=discount?(await sql(db,'SELECT discount FROM sales_tools WHERE account=?',id).first())?.discount||0:0
+  const amount=priceFor(item.price*d.qty,discount,cap)
+  const description=item.title+' × '+d.qty+' @ INR '+(item.price/100).toFixed(2)+(discount?' · '+discount+'% discount':'')+'\n'+d.scope.trim()
+  const result=await q("INSERT OR IGNORE INTO sales_quotes(account,thread,id,at,expires,description,amount,status) VALUES(?,?,?,?,?,?,?,'Draft') RETURNING id",crypto.randomUUID(),now,now+7*day,description,amount).first()
   check(result,'Close or void the current quote before creating a revision.')
   return result
  }

@@ -1,3 +1,5 @@
+import {sheetData} from '../../cloud/growth.js'
+import {website} from '../../cloud/website.js'
 import {manageTeam,memberAPI} from '../../cloud/team.js'
 import {security,factor,record} from '../../cloud/security.js'
 import {overview,providerSetup} from '../../cloud/health.js'
@@ -25,6 +27,11 @@ export async function onRequest(ctx){
  if(!env.DB)return bad('Service unavailable',503)
  if(['hooks/meta','hooks/razorpay'].includes(route)){
   try{return await webhook(ctx)}catch{return bad('Webhook unavailable',503)}
+ }
+ if(route==='sheets'&&request.method==='GET'){
+  const token=request.headers.get('Authorization')?.match(/^Bearer ([a-f0-9]{64})$/)?.[1]
+  const result=token&&await sheetData(env.DB,token)
+  return result?json(result):bad('Unavailable',403)
  }
  if(route==='runner'&&request.method==='POST'){
   try{
@@ -125,6 +132,9 @@ export async function onRequest(ctx){
    const c=await sql(withUsage+'WHERE a.id=?',month(),id).first()
    if(!c)return bad('Please sign in.',401)
    const client=detail(c)
+   if(route==='portal/website'){
+    try{return json(await website(env,client,d))}catch(err){if(err.public)return bad(err.message);throw err}
+   }
    if(route==='portal/team'){
     const result=await manageTeam(db,client,d)
     return result?json(result):bad('Check available seats, active plan and member details.')

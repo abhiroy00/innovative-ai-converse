@@ -1,0 +1,36 @@
+﻿// Use a private Google Sheet. Only the owner should edit the bound script.
+function connectSalesDesk(){
+  const ui=SpreadsheetApp.getUi()
+  const response=ui.prompt('Paste your private Sales Desk sync key',ui.ButtonSet.OK_CANCEL)
+  if(response.getSelectedButton()!==ui.Button.OK)return
+  const token=response.getResponseText().trim()
+  if(!/^[a-f0-9]{64}$/.test(token))throw Error('Invalid key')
+  const props=PropertiesService.getUserProperties()
+  const book=SpreadsheetApp.getActiveSpreadsheet()
+  const name='Sales Desk leads'
+  const old=book.getSheetByName(name)
+  if(old&&String(old.getSheetId())!==props.getProperty('managedTab'))throw Error('Rename the existing Sales Desk leads tab first.')
+  const tab=old||book.insertSheet(name)
+  props.setProperties({key:token,book:book.getId(),managedTab:String(tab.getSheetId())})
+  syncSalesDesk()
+  ScriptApp.getProjectTriggers().filter(t=>t.getHandlerFunction()==='syncSalesDesk').forEach(t=>ScriptApp.deleteTrigger(t))
+  ScriptApp.newTrigger('syncSalesDesk').timeBased().everyMinutes(15).create()
+}
+function syncSalesDesk(){
+  const props=PropertiesService.getUserProperties()
+  const response=UrlFetchApp.fetch('https://innovative-ai-converse.pages.dev/api/sheets',{headers:{Authorization:'Bearer '+props.getProperty('key')},followRedirects:false,muteHttpExceptions:true})
+  if(response.getResponseCode()!==200)throw Error('Sync unavailable. Check your key and plan.')
+  const rows=JSON.parse(response.getContentText()).rows
+  if(!Array.isArray(rows)||!rows.length||rows.some(r=>r.length!==5))throw Error('Unexpected format')
+  const tab=SpreadsheetApp.openById(props.getProperty('book')).getSheetByName('Sales Desk leads')
+  if(!tab||String(tab.getSheetId())!==props.getProperty('managedTab'))throw Error('Missing dedicated tab')
+  const last=tab.getLastRow()
+  if(rows.length>tab.getMaxRows())tab.insertRowsAfter(tab.getMaxRows(),rows.length-tab.getMaxRows())
+  tab.getRange(1,1,rows.length,5).setValues(rows.map(r=>r.map(v=>/^[=+@-]/.test(v)?"'"+v:v)))
+  if(last>rows.length)tab.getRange(rows.length+1,1,last-rows.length,5).clearContent()
+  tab.setFrozenRows(1)
+}
+function disconnectSalesDesk(){
+  ScriptApp.getProjectTriggers().filter(t=>t.getHandlerFunction()==='syncSalesDesk').forEach(t=>ScriptApp.deleteTrigger(t))
+  PropertiesService.getUserProperties().deleteProperty('key')
+}

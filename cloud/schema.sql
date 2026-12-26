@@ -59,3 +59,7 @@ CREATE INDEX IF NOT EXISTS team_account ON team_members(account);
 CREATE TABLE IF NOT EXISTS team_assignments(account TEXT,thread TEXT,member TEXT,PRIMARY KEY(account,thread));
 CREATE TABLE IF NOT EXISTS sales_documents(account TEXT NOT NULL,quote TEXT NOT NULL,kind TEXT NOT NULL,number TEXT UNIQUE NOT NULL,issued INTEGER NOT NULL,seller TEXT NOT NULL,description TEXT NOT NULL,amount INTEGER NOT NULL,PRIMARY KEY(account,quote,kind));
 CREATE INDEX IF NOT EXISTS document_register ON sales_documents(account,issued DESC);
+CREATE TABLE IF NOT EXISTS sales_tools(account TEXT PRIMARY KEY,owner TEXT,challenge TEXT,deadline INTEGER DEFAULT 0,sheet TEXT UNIQUE,synced INTEGER,discount INTEGER DEFAULT 0,reminders INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS sales_reminder_reviews(account TEXT,quote TEXT,paid INTEGER,wake INTEGER,PRIMARY KEY(account,quote));
+CREATE INDEX IF NOT EXISTS sales_quote_dates ON sales_quotes(account,at);
+CREATE INDEX IF NOT EXISTS sales_collection_dates ON sales_collections(account,at);

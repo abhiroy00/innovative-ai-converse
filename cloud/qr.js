@@ -1,3 +1,4 @@
+import {ownerReply,safeCommand} from './growth.js'
 import {vault} from './vault.js'
 import {groupPoll,groupAction} from './groups.js'
 import {inbound} from './media.js'
@@ -125,17 +126,18 @@ export async function relay(e,token,d){
  const c=await eligible()
  if(!c)return {}
  const period=new Date(now+19800000).toISOString().slice(0,7)
- const question=mask(d.text)
+ const question=mask(safeCommand(d.text))
  const reserved=await sql(e,"INSERT OR IGNORE INTO messages SELECT ?,?,?,?,?,?,'','pending',0 WHERE (SELECT count(*) FROM messages WHERE account=? AND period=? AND state IN ('sent','pending'))<? RETURNING id",mid,c.id,thread,now,period,question,c.id,period,plans[c.plan][1]).first()
  if(!reserved)return {}
  const contact=await receive(e.DB,c.id,thread,question,now)
   if(contact.paused||contact.optout){await sql(e,"UPDATE messages SET state='paused' WHERE id=?",mid).run();return {}}
   c.buyerContext=contact.memory
  const history=(await sql(e,"SELECT question,answer FROM messages WHERE account=? AND thread=? AND state='sent' AND at>? ORDER BY at DESC LIMIT 6",c.id,thread,now-86400000).all()).results.reverse().flatMap(r=>[{role:'user',content:r.question.slice(0,250)},{role:'assistant',content:r.answer.slice(0,250)}])
- const {answer}=await compose(e,c,c.persona,question,false,history)
+ const command=await ownerReply(e.DB,c.id,thread,d.text)
+ const answer=command??(await compose(e,c,c.persona,question,false,history)).answer
  await gap(e.DB,c.id,question,answer)
  const allowed=(await eligible())?.revision===c.revision&&await stillOpen(e.DB,c.id,thread,contact.revision)
  if(allowed&&d.preflight)await sql(e,"INSERT OR REPLACE INTO sales_grants VALUES(?,?,?)",mid,contact.revision,Date.now()+30000).run()
- await sql(e,'UPDATE messages SET answer=?,ms=?,state=? WHERE id=?',mask(answer),Date.now()-now,allowed?'pending':'paused',mid).run()
+ await sql(e,'UPDATE messages SET answer=?,ms=?,state=? WHERE id=?',command?'[Owner command]':mask(answer),Date.now()-now,allowed?'pending':'paused',mid).run()
  return allowed?{reply:answer}:{}
 }

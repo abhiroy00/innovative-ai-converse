@@ -51,7 +51,7 @@ export async function groupAction(e,d,now,join,live){
   if(grant&&!ok)await q("UPDATE messages SET state='paused' WHERE id=? AND state='pending'",mid).run()
   return {allowed:!!ok}
  }
- if(d.action!=='groupReply'||d.mentioned!==true||typeof d.text!=='string'||!d.text.trim()||d.text.length>1000)return {}
+ if(d.action!=='groupReply'||d.mentioned!==true||typeof d.text!=='string'||!d.text.trim()||/\/owner\b/i.test(d.text)||d.text.length>1000)return {}
  await q("INSERT OR IGNORE INTO group_rules(slot,gid,title,enabled) SELECT ?,?,'Group',1 WHERE EXISTS(SELECT 1 FROM group_defaults WHERE slot=?)",slot,gid,slot).run()
  const c=await q(enabled,slot,gid,now).first()
  if(!c)return {}

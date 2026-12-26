@@ -1,4 +1,5 @@
-﻿import {register} from './documents.js'
+﻿import {growth,negotiate,dueBalances} from './growth.js'
+import {register} from './documents.js'
 import {insights,reviewLead} from './insights.js'
 import {profile} from './assistant.js'
 import {analyse,matches} from './media.js'
@@ -36,6 +37,8 @@ export async function sales(env,c,d){
  const db=env.DB,id=c.id,t=d.thread,now=Date.now()
  const q=(s,...a)=>sql(db,s,id,...a)
  if(['sources','reviewLead','importLeads'].includes(d.action))return sources(db,q,d,now)
+ if(['growth','growthSettings','reviewBalance','sheetKey','sheetOff','ownerCode','ownerOff'].includes(d.action))return growth(env,c,d)
+ if(d.action==='negotiate')return negotiate(env,c,d)
  if(d.action==='documents')return register(db,id)
  if(d.action==='pauseAll'){
   requireSales(d.confirm===true,'Confirm the pause first.')
@@ -68,7 +71,8 @@ export async function sales(env,c,d){
   return {items:matches(await rows(q('SELECT * FROM sales_catalog WHERE account=? AND stock>0 LIMIT 500')),d.text)}
  }
  if(d.action==='pulse'){
-  return sql(db,"SELECT count(*) AS chats,max(last_in) AS last,sum(CASE WHEN follow>0 AND follow<=? THEN 1 ELSE 0 END) AS due FROM sales_contacts WHERE account=?",now,id).first()
+  const state=await sql(db,"SELECT count(*) AS chats,max(last_in) AS last,sum(CASE WHEN follow>0 AND follow<=? THEN 1 ELSE 0 END) AS due FROM sales_contacts WHERE account=?",now,id).first()
+  return {...state,balances:(await dueBalances(db,id,now)).length}
  }
  if(d.action==='board'){
   const since=now-86400000
@@ -83,7 +87,7 @@ export async function sales(env,c,d){
    sql(db,"SELECT count(*) as quotes,coalesce(sum(paid),0) AS collected,coalesce(sum(CASE WHEN status IN ('Approved','Partial','Awaiting') AND expires>? THEN amount-paid ELSE 0 END),0) AS open FROM sales_quotes WHERE account=?",now,id).first(),q('SELECT enabled FROM sales_media WHERE account=?').first()
   ])
   for(const c of contacts){c.priority=insights(c).score;c.review=reviewLead(c,now)}
-  return {qrTest:env.QR_TEST_MODE==='yes',preview:env.LOCAL_PREVIEW===true,media:!!media?.enabled,contacts,gaps,quotes,slots,catalog,summary,totals,backup:!!backup,business:c.name,active:c.active}
+  return {balances:(await dueBalances(db,id,now)).length,qrTest:env.QR_TEST_MODE==='yes',preview:env.LOCAL_PREVIEW===true,media:!!media?.enabled,contacts,gaps,quotes,slots,catalog,summary,totals,backup:!!backup,business:c.name,active:c.active}
  }
  if(d.action==='faq'||d.action==='undo'){
   const original=await notes(db,id)

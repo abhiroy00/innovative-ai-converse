@@ -5,7 +5,7 @@
  const dirty=()=>version!==null&&original!==box.value.trim()
  function update(){
   const disabled=locked||version===null
-  box.disabled=file.disabled=get('kbTemplate').disabled=disabled
+  get('importWebsite').disabled=box.disabled=file.disabled=get('kbTemplate').disabled=disabled
   get('kbClear').disabled=disabled||!box.value
   save.disabled=disabled||!dirty()
   save.textContent=dirty()&&!box.value.trim()?'Delete knowledge':'Save knowledge'
@@ -73,6 +73,17 @@
    append(text)
   }catch(e){feedback.textContent=e.name==='Error'?e.message:'Could not read this file. Try a text-based PDF or UTF-8 text.'}
   finally{file.value='';locked=false;update()}
+ }
+ get('importWebsite').onclick=async()=>{
+  const url=get('webURL').value.trim()
+  if(!url||locked||!confirm('Import this public page into an unsaved draft? Confirm permission and review all text before saving.'))return
+  locked=true;update();feedback.textContent='Reading public page…'
+  try{
+   const result=await call('website',{url,confirm:true})
+   append(result.text)
+   if(result.truncated)feedback.textContent+=' Only a partial page was returned.'
+  }catch(e){feedback.textContent=e.message}
+  finally{locked=false;update()}
  }
  file.onchange=()=>read(file.files[0])
  const zone=get('dropZone')

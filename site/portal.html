@@ -59,6 +59,9 @@
 <section id="knowledgeCard" class="card">
 <div class="row"><div><small class="eyebrow">BUSINESS KNOWLEDGE</small><h2>Add your business details</h2></div><span id="kbState" class="tag">Loading…</span></div>
 <div class="knowledgeGrid"><div>
+<label>Import a public website page<input type="url" id="webURL" placeholder="https://yourbusiness.com/services"></label>
+<button type="button" id="importWebsite" class="light">Import as draft</button>
+<small>Use a page you own or have permission to import. Check the content before saving. Dynamic pages may require a saved HTML file.</small>
 <label id="dropZone" for="kbFile"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></svg><b>Choose a file or drop it here</b><small>Text PDF, TXT, Markdown or saved HTML · 5 MB max</small><input id="kbFile" type="file" accept=".txt,.md,.pdf,.html,.htm" disabled></label>
 <p>Import a menu, price list or company profile. Review the extracted text before saving. Only the text is stored.</p>
 <button id="kbTemplate" class="light" disabled>Insert a template</button>

@@ -35,3 +35,17 @@ Official provider activation, real invoices and payments, approved outbound remi
 In Sales Desk → Quotes & payments, approve the draft and open Pro forma / PDF. The register keeps the original seller, amount, scope and reference. Older eligible approved quotes can generate a pro forma on demand. Expired, declined and void proposals cannot be printed from the register. Sales Desk → Invoices shows up to 300 recent documents and supports buyer, item and reference search.
 
 A full verified Razorpay sandbox collection creates one test invoice and replaces the printable pro forma. Partial collections keep the proposal open. These documents do not issue tax invoices, charge customers or send messages.
+
+## Phase 8 • Sales Desk
+
+Open /sales#growth with an active client plan. Each workspace has its own settings.
+
+1. Set the maximum discount and save. Open Quotes, select a buyer and item, enter the discount and preview the suggested reply. Review the scope and amount before sharing. Drafting sends nothing.
+2. Enable balance alerts for internal review. Check upcoming balances and snooze items when needed. Collections are sandbox data. No payment requests go to customers.
+3. Compare 7, 30 or 90 days of activity. Collection totals count new amounts only. Do not use these figures as verified bank receipts.
+4. In the portal knowledge editor, import a public HTTPS page you have permission to use. Enter the final page address without query parameters. Review the draft, remove instructions and outdated information, then save. Repeat when the site changes.
+5. Generate an owner command and send it privately from your second trusted number to the linked business number within ten minutes. Keep it secret. Try /owner today, /owner week, /owner month or /owner due. Revoke access when that phone changes hands.
+6. Use a new private Google Sheet. In Extensions → Apps Script paste the supplied /sheet-sync.txt script. Run connectSalesDesk, authorize it and enter the private key generated in Growth. The script replaces the Sales Desk leads tab every 15 minutes with up to 1,000 recent eligible leads. Keep the sheet and script private. Revoke the key in Growth and run disconnectSalesDesk to stop the trigger. Delete any retained copies separately.
+
+Before onboarding a paying customer, verify pairing, inbound and outbound replies with a consenting test contact, owner access, revocation and the actual payment provider. A running web dashboard alone does not establish WhatsApp delivery.
+

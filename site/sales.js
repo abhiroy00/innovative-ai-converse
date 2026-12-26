@@ -76,7 +76,7 @@ function calendar(){
 }
 function quotes(){
  const c=contact()
- const form=data.catalog.length?'<label>Approved rate<select id="sku">'+data.catalog.map((r,i)=>'<option value="'+i+'">'+esc(r.title)+' · '+money(r.price)+' · '+r.stock+' available</option>').join('')+'</select></label><label>Quantity<input id="qty" type="number" min="1" value="1"></label><label>Scope and exclusions<textarea id="scope" maxlength="500" rows="3"></textarea></label>'+actions(button('draft','Create draft','',true)): '<a href="#media">Add catalogue rates first →</a>'
+ const form=data.catalog.length?'<label>Approved rate<select id="sku">'+data.catalog.map((r,i)=>'<option value="'+i+'">'+esc(r.title)+' · '+money(r.price)+' · '+r.stock+' available</option>').join('')+'</select></label><label>Quantity<input id="qty" type="number" min="1" value="1"></label><label>Discount %<input id="quoteDiscount" type="number" min="0" max="90" step="1" value="0"></label><a href="#growth">Manage discount limit</a><label>Scope and exclusions<textarea id="scope" maxlength="500" rows="3"></textarea></label>'+actions(button('negotiate','Suggest a reply')+button('draft','Create draft','',true))+'<div id="negotiation" role="status"></div>': '<a href="#media">Add catalogue rates first →</a>'
  const list=data.quotes.filter(q=>q.thread===selected)
  return card('New quotation',c?buyer()+form:empty('Select a buyer from the inbox.'))+card('Quote history',empty('For active Meta chats, approve and queue a quote. It sends once when the buyer replies “send quote” or “quotation bhejo”. Submitted means accepted by Meta, not confirmed delivery. Amounts are in INR. Print an approved quote to save a PDF. Test links never collect real payments.')+list.map(q=>{
   const expired=q.status!=='Paid'&&q.expires<=Date.now(),btn=(a,l)=>button(a,l,q.id)
@@ -129,6 +129,11 @@ async function render(){
  const tab=location.hash.slice(1)||'inbox'
  document.querySelectorAll('#tabs a').forEach(a=>a.classList.toggle('active',a.hash==='#'+tab))
  $('mobileTabs').value='#'+tab
+ if(tab==='growth'){
+  const result=await api('growth',{days:reportDays})
+  if(location.hash==='#growth')$('view').innerHTML=growthView(result)
+  return
+ }
  if(tab==='documents'){
   const {docs}=await api('documents')
   if(location.hash==='#documents'){
@@ -163,6 +168,7 @@ async function refresh(){
  const n=++seq,result=await api('board')
  if(n!==seq)return
  data=result
+ balanceBanner(data.balances)
  $('changes').hidden=true
  if(!contact())selected=data.contacts[0]?.thread||''
  $('mode').hidden=false
@@ -174,6 +180,14 @@ async function refresh(){
 }
 async function handle(a,key){
  const c=contact()
+ if(a==='period'){reportDays=Number(key);return render()}
+ if(['growthSettings','ownerCode','ownerOff','sheetKey','sheetOff','reviewBalance'].includes(a))return changeGrowth(a,key)
+ if(a==='negotiate'){
+  const item=data.catalog[Number($('sku').value)]
+  const r=await api(a,{thread:selected,sku:item.sku,qty:Number($('qty').value),discount:Number($('quoteDiscount').value)})
+  if($('negotiation'))$('negotiation').innerHTML=tag(r.ai?'AI-assisted draft':'Suggested draft')+'<p>'+esc(r.text)+'</p>'+empty('Review before sharing. Nothing has been sent. Changing the offer requires a fresh preview.')
+  return
+ }
  if(a==='proforma'){
   await api(a,{thread:selected,revision:c.revision,quote:key})
   location.hash='documents'
@@ -292,7 +306,7 @@ async function handle(a,key){
  if(a==='follow'||a==='book'){d.at=Date.parse($('when').value);d.consent=$('consent')?.checked}
  if(a==='draft'){
   const item=data.catalog[Number($('sku').value)]
-  Object.assign(d,{price:item.price,qty:Number($('qty').value),sku:item.sku,scope:$('scope').value})
+  Object.assign(d,{discount:Number($('quoteDiscount').value),price:item.price,qty:Number($('qty').value),sku:item.sku,scope:$('scope').value})
  }
  if(['approve','void','payment','sync'].includes(a))d.quote=key
  if(a==='faq')Object.assign(d,{topic:data.gaps[key].topic,answer:$('answer'+key).value,keywords:$('keys'+key).value})
@@ -340,6 +354,7 @@ setInterval(async()=>{
  if(!data||document.hidden||busy)return
  try{
   const pulse=await api('pulse')
+  balanceBanner(pulse.balances)
   const last=Math.max(0,...data.contacts.map(c=>c.last_in))
   if(pulse.last>last||Number(pulse.due)!==data.contacts.filter(due).length||data.contacts.some(c=>c.follow&&c.follow<=Date.now()&&c.follow>Date.now()-31000))$('changes').hidden=false
  }catch{}
@@ -464,4 +479,53 @@ function printDocument(d){
  (test?'<p>Simulated payment verified · Test balance ₹0</p>':'<p>This proposal does not confirm a payment or booking.</p>')+'<p>For reference only. No tax invoice or payment receipt is issued.</p></div>'
  $('print').className='ready'
  window.print()
+}
+function balanceBanner(n){
+ const b=$('balanceBanner')
+ b.hidden=!n
+ b.textContent=n+' payment review'+(n===1?'':'s')+' due · Open reminders'
+ b.onclick=()=>{if(location.hash==='#growth')run(render);else location.hash='growth'}
+}
+let reportDays=30
+function growthView(g){
+ balanceBanner(g.due.length)
+ const s=g.stats
+ const ratio=s.issued?Math.round(100*s.accepted/s.issued)+'%':'—'
+ const peak=Math.max(1,...s.trend.map(x=>x.total))
+ const change=s.currentTotal-s.previousTotal
+ const tile=(name,value)=>'<div><small>'+esc(name)+'</small><strong>'+esc(value)+'</strong></div>'
+ const summary=card('Revenue · sandbox',actions([7,30,90].map(n=>button('period',n+' days',n,s.days===n)).join(''))+
+ '<div class="growthStats">'+tile('Test collections',money(s.currentTotal))+tile('Change vs prior period',(change>0?'+':'')+money(change))+tile('Quotes issued',s.issued)+tile('Proposed value',money(s.proposed))+tile('Accepted value',money(s.acceptedValue))+tile('Acceptance',ratio)+tile('Active buyers',s.conversations)+tile('High intent',s.hot)+tile('Won / lost',s.won+' / '+s.lost)+'</div>'+
+ empty('Rolling '+s.days+' days. Quote metrics use the creation date. Buyer counts use latest activity. Collections use payment dates and exclude earlier instalments.')+
+ s.trend.map(x=>'<div class="record"><small>'+esc(x.date)+' · '+money(x.total)+'</small><progress aria-label="Daily simulated collections" value="'+x.total+'" max="'+peak+'"></progress></div>').join('')+(!s.trend.length?empty('No sandbox collections in this period.'):''))
+ const settings=card('Offer rules','<label>Maximum discount (%)<input type="number" id="discountLimit" min="0" max="90" step="1" value="'+g.discount+'"></label>'+empty('Applies to new drafts. Use zero to disable discounts. Existing offers keep their original amount.')+
+ '<label><input id="balanceAlerts" type="checkbox" '+(g.reminders?'checked':'')+'> Automatically flag payment reviews</label>'+actions(button('growthSettings','Save rules','',true)))
+ const review=card('Payment reminders · '+g.due.length,empty(g.reminders?'Internal only. Accepted or pending balances appear within 48 hours of quote expiry. No customer message is sent.':'Enable internal payment reminders in Offer rules.')+
+ g.due.map(x=>'<div class="record">'+openChat(x.thread)+tag('Expires '+date(x.expires),true)+'<p>Review balance · '+money(x.balance)+'</p>'+actions(button('reviewBalance','Snooze 6h',x.id+'|'+x.paid))+'</div>').join('')+
+ (g.reminders&&!g.due.length?empty('Nothing due for review.'):''))
+ const owner=card('WhatsApp owner assistant',tag(g.owner?'Linked · '+g.owner:g.pending?'Waiting for confirmation':'Off')+
+ empty('Use a second private WhatsApp number. Send the one-time command to your linked business number within 10 minutes. Auto-replies must be on. The first person to use the code gets summary access. Keep it private.')+
+ '<p>/owner today · /owner week · /owner month · /owner due</p>'+empty('Direct chats only. Uses plan replies. Summaries contain counts and sandbox totals, without customer names.')+
+ actions(button('ownerCode',g.owner?'Replace owner chat':'Get pairing command')+(g.owner||g.pending?button('ownerOff','Revoke access'):'')))
+ const sheets=card('Google Sheets',tag(g.sheet?'Access enabled':'Off')+empty(g.synced?'Last data request · '+date(g.synced):'One-way sync of up to 1,000 active, non-opted-out buyer records. Includes buyer labels, stage and dates. No private chat text.')+
+ '<ol><li>Create a private Google Sheet.</li><li>Open Extensions → Apps Script. Paste the <a href="/sheet-sync.txt" target="_blank" rel="noopener">sync script</a>.</li><li>Run connectSalesDesk, authorize Google access and paste the private key when prompted.</li></ol>'+
+ empty('Refreshes the dedicated Sales Desk leads tab every 15 minutes. Keep the sheet and script private. Revoking access does not erase previous copies.')+
+ actions(button('sheetKey',g.sheet?'Replace key':'Create sync key')+(g.sheet?button('sheetOff','Revoke access'):'')))
+ return summary+'<div class="cols"><div>'+settings+review+'</div><div>'+owner+sheets+'</div></div>'
+}
+async function changeGrowth(a,key){
+ const d={confirm:true}
+ if(a==='growthSettings'){
+  d.discount=Number($('discountLimit').value)
+  d.reminders=$('balanceAlerts').checked
+  if(!confirm('Allow up to '+d.discount+'% off on new drafts and turn internal payment reminders '+(d.reminders?'on':'off')+'?'))return
+ }else if(a==='reviewBalance'){
+  const [quote,paid]=key.split('|')
+  Object.assign(d,{quote,paid:Number(paid),hours:6})
+ }else if(!confirm(a==='ownerCode'?'Generate a one-use command and revoke any previous owner chat?':a==='sheetKey'?'Create a private read key? The previous key will stop working.':'Revoke access now?'))return
+ const r=await api(a,d)
+ if(r.token)prompt('Copy this private key now. Only paste it in your own Google Sheet setup.',r.token)
+ if(r.code)prompt('Send this private command from your second number. Expires in 10 minutes.','/owner pair '+r.code)
+ await render()
+ feedback('Updated. No customer message was sent.')
 }
