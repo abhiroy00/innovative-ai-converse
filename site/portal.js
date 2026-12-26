@@ -57,6 +57,7 @@ function controls(){
 }
 function show({client:c,events}){
  seq++;current=c
+ checkDelivery()
  if(!el('groupList').children.length)loadGroups()
  requestAnimationFrame(highlightSection)
  knowledge.init()
@@ -91,7 +92,7 @@ function show({client:c,events}){
 }
 el('login').onsubmit=async e=>{
  e.preventDefault()
- try{show(await call('login',{email:el('email').value,password:el('password').value}));el('login').reset()}
+ try{show(await call('login',{email:el('email').value,password:el('password').value,code:el('otpLogin').value}));el('login').reset()}
  catch(err){el('authError').textContent=err.message}
 }
 el('otherSessions').onclick=async()=>{
@@ -314,3 +315,93 @@ async function deviceList(body={}){
 }
 el('refreshDevices').onclick=()=>deviceList()
 el('subscription').addEventListener('toggle',()=>{if(el('subscription').open)deviceList()})
+let deliveryBusy=false
+async function checkDelivery(){
+ if(!current||deliveryBusy)return
+ deliveryBusy=true
+ const panel=el('deliveryPanel'),button=el('healthRefresh'),link=el('nextAction')
+ button.disabled=true
+ try{
+  const h=await call('health')
+  panel.hidden=false
+  panel.classList.toggle('attention',h.alert)
+  el('deliveryTitle').textContent=h.title
+  link.href='#'+h.section
+  link.textContent=h.action+' →'
+  link.onclick=()=>{if(h.section==='subscription')el('subscription').open=true}
+  const alert=el('loginAlert')
+  alert.hidden=!h.other
+  if(h.other){
+   const manage=document.createElement('button')
+   manage.type='button';manage.className='light';manage.textContent='Review browsers'
+   manage.onclick=()=>{el('subscription').open=true;el('devices').scrollIntoView({block:'center'})}
+   alert.replaceChildren('Another session is active · '+(h.other.device||'Browser')+' · Signed in '+new Date(h.other.until-28800000).toLocaleString()+' ',manage)
+  }
+  const date=v=>v?new Date(v).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'}):'None'
+  const values=[['Channel',h.mode],['Last incoming',date(h.lastIn)],['Last submitted',date(h.lastSent)],['Failed / unknown',h.failures],['Pending > 3 min',h.stalled]]
+  if(h.mode==='Meta')values.push(['Delivered / read',h.delivered])
+  el('healthValues').replaceChildren(...values.map(([label,value])=>{
+   const box=document.createElement('div'),small=document.createElement('small'),n=document.createElement('strong')
+   small.textContent=label;n.textContent=value;box.append(small,n);return box
+  }))
+  el('healthTime').textContent='Last 24 hours · Checked '+date(h.at)+' · Submission does not confirm receipt.'
+ }catch{
+  panel.hidden=false
+  el('deliveryTitle').textContent='Status unavailable'
+  el('healthValues').replaceChildren()
+  link.textContent=''
+  el('healthTime').textContent='Refresh to retry.'
+ }finally{deliveryBusy=false;button.disabled=false}
+}
+el('healthRefresh').onclick=checkDelivery
+setInterval(()=>{if(!document.hidden&&current)checkDelivery()},60000)
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&current)checkDelivery()})
+let securityAction='',securityEpoch=0
+const clearSetup=()=>{
+ el('securityForm').reset()
+ el('setupSecret').textContent=el('backupCode').textContent=el('securityError').textContent=''
+ el('setupKeys').hidden=el('securityForm').hidden=true
+}
+async function showSecurity(){
+ const epoch=++securityEpoch
+ clearSetup()
+ if(!el('securityCard').open)return
+ try{
+  const r=await call('security',{action:'status'})
+  if(epoch!==securityEpoch)return
+  el('securityStatus').textContent=r.enabled?'Two-step login is on.'+(r.recovery?'':' Recovery code used. Set up again for a fresh one.'):r.available?'Protect your account with an authenticator app.':'Two-step setup is unavailable.'
+  securityAction=r.enabled?'disable':'begin'
+  el('securityForm').hidden=!r.available
+  el('securityToken').hidden=!r.enabled
+  el('updateSecurity').textContent=r.enabled?'Disable two-step login':'Set up two-step login'
+  const rows=r.events.map(x=>{
+   const p=document.createElement('p')
+   p.textContent=x.kind+' · '+x.device+' · '+new Date(x.at).toLocaleString()
+   return p
+  })
+  el('securityEvents').replaceChildren(...rows)
+  if(!rows.length)el('securityEvents').textContent='No recorded activity yet.'
+ }catch(e){el('securityError').textContent=e.message}
+}
+el('securityCard').ontoggle=showSecurity
+el('securityForm').onsubmit=async e=>{
+ e.preventDefault()
+ const epoch=securityEpoch
+ const button=el('updateSecurity')
+ if(securityAction==='enable'&&!el('savedBackup').checked){el('securityError').textContent='Save the recovery code first.';return}
+ if(securityAction==='disable'&&!confirm('Disable two-step login and sign out all other browsers?'))return
+ button.disabled=true
+ try{
+  const r=await call('security',{action:securityAction,password:el('currentPassword').value,code:el('securityCode').value,saved:el('savedBackup').checked})
+  if(epoch!==securityEpoch)return
+  el('securityError').textContent=''
+  if(securityAction==='begin'){
+   securityAction='enable'
+   el('setupSecret').textContent=r.secret
+   el('backupCode').textContent=r.backup
+   el('securityToken').hidden=el('setupKeys').hidden=false
+   button.textContent='Verify & enable'
+  }else{await showSecurity();await deviceList()}
+ }catch(err){el('securityError').textContent=err.message}
+ finally{button.disabled=false}
+}

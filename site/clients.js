@@ -5,15 +5,19 @@ async function clientManager({api,esc,money,tag,draft}){
  try{
  const {clients,ready}=await api('clients/list')
  if(location.hash!=='#clients')return
+ const urgent=clients.filter(c=>c.active&&c.health?.alert)
  const active=clients.filter(c=>c.active)
  const count=clients.reduce((n,c)=>n+c.used,0)
  const metric=(k,v)=>'<div class="card metric"><small>'+k+'</small><strong>'+esc(v)+'</strong></div>'
  const provider=(name,ok,desc)=>'<div class="line"><div><strong>'+name+'</strong><small>'+desc+'</small></div>'+tag(ok?'Keys set':'Not configured',!ok)+'</div>'
  target.innerHTML='<div class="tiles">'+metric('Client accounts',clients.length)+metric('Access enabled',active.length)+metric('Monthly plan value',money(active.reduce((s,c)=>s+c.monthly,0)))+metric('Replies this month',count)+'</div>'+
+ '<section class="card"><div class="row"><h2>Connection alerts · '+urgent.length+'</h2><button id="checkHealth" class="light">Refresh status</button></div>'+ (urgent.map(c=>'<div class="line"><div><strong>'+esc(c.name)+'</strong><small>'+esc(c.health.action)+'</small></div>'+tag(esc(c.health.title),true)+'</div>').join('')||'<p>No active accounts need attention.</p>')+'</section>'+
  '<section class="card"><div class="row"><h2>Client workspaces</h2><div class="actions"><a href="/portal" target="_blank" rel="noopener">Client login ↗</a><button id="createClient">+ New client</button></div></div><p>Each account has its own login, FAQ, message history and monthly allowance. Plan value excludes setup fees and does not track cash received.</p><div id="segments" class="actions"></div><input id="findClient" placeholder="Search company or email" aria-label="Search clients"><div id="accounts" class="scroll"></div></section>'+
  '<div class="pair integration"><section class="card"><h2>Integration settings</h2>'+
- '<div class="line"><strong>QR test host</strong>'+tag(ready.online?'Online':'Offline',!ready.online)+'</div>'+
- provider('Optional WhatsApp Cloud API',ready.meta,'Separate from your linked personal number')+
+ '<div class="line"><strong>WhatsApp Web connector</strong>'+tag(ready.online?'Online':'Offline',!ready.online)+'</div>'+
+ provider('WhatsApp Cloud API',ready.meta,'Check incoming messages and delivery receipts after setup')+
+ provider('Meta client onboarding',ready.signup,ready.missing?.length?'Missing settings · '+esc(ready.missing.join(', ')):ready.signup?'Embedded signup configured':'Check ID, graph version and token key format')+
+ '<small>Webhook callback</small><code>'+esc(location.origin)+'/api/hooks/meta</code>'+
  provider('Razorpay · '+ready.mode,ready.billing,'Plan IDs: '+(ready.plans.join(', ')||'none'))+
  provider('Website AI',ready.ai,'Customer portals preview approved FAQ answers')+
  '<small>These checks confirm local configuration only. Live connectivity and webhooks need verification.</small></section>'+
@@ -25,7 +29,9 @@ async function clientManager({api,esc,money,tag,draft}){
  '<label>Connection method<select id="channel"><option value="qr">Client connects with Meta</option><option value="meta">Meta Cloud API</option></select><small id="channelHelp"></small></label><label id="metaField">Meta phone number ID<input name="phone" inputmode="numeric" pattern="[0-9]{5,30}" placeholder="ID from Meta Business Manager"></label>'+
  '<label>Approved FAQ replies<textarea name="faq" maxlength="20000" rows="5" placeholder="hours timing | We open at 10 AM.&#10;address location | Our store is in Delhi."></textarea><small>Enter keywords, a vertical bar and the approved answer on each line. Use only this client’s content.</small></label>'+
  '<label class="toggle"><input name="enabled" type="checkbox"> Enable automated replies within the access period</label><div id="clientError" role="alert"></div><button id="saveClient">Save client</button></form></dialog>'
+ $('checkHealth').onclick=()=>clientManager({api,esc,money,tag})
  const segments={
+  'Attention':c=>c.active&&c.health?.alert,
   'All clients':()=>true,
   'Needs linking':c=>c.active&&!c.phone&&!['Linked','Enabled'].includes(c.qr),
   'Due in 7 days':c=>c.active&&(c.pay==='manual'?c.renew:c.paidUntil)<Date.now()+604800000,
@@ -45,8 +51,8 @@ async function clientManager({api,esc,money,tag,draft}){
   $('accounts').innerHTML=list.length?'<table><thead><tr><th>Company</th><th>Plan</th><th>Usage</th><th>Access</th><th>Billing</th><th>Portal access</th><th>Manage</th></tr></thead><tbody>'+list.map(c=>{
    const end=c.pay==='manual'?c.renew:c.paidUntil
    const checkout=ready.billing&&ready.plans.includes(c.plan)&&c.pay==='manual'
-   const status=!c.enabled?'Paused':!c.active?'Inactive':c.used>=c.limit?'Limit reached':c.qr||(!c.phone||!ready.meta?'Setup needed':'Enabled')
-   return '<tr><td>'+esc(c.name)+'<small>'+esc(c.email)+'</small></td><td>'+esc(c.plan)+'<small>'+money(c.monthly)+'/mo</small></td><td>'+c.used+' / '+c.limit+'<progress max="'+c.limit+'" value="'+c.used+'"></progress></td><td>'+tag(status,status!=='Enabled')+'<small>'+(end?new Date(end).toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata'}):'Pending')+'</small></td><td>'+esc(c.pay)+(checkout?'<br><button class="link" data-pay="'+c.id+'">Create subscription</button>':c.link&&c.pay==='created'?'<br><a href="'+esc(c.link)+'" target="_blank" rel="noopener">Checkout ↗</a>':'')+'</td><td>'+c.sessions+' / '+c.sessionLimit+' sessions'+(c.sessions?'<br><button class="link" data-devices="'+c.id+'">Browsers</button> · <button class="link" data-reset="'+c.id+'">Sign out all</button>':'')+'</td><td><button class="light" data-client="'+c.id+'">Manage</button></td></tr>'
+   const status=c.health?.title||(!c.enabled?'Paused':!c.active?'Inactive':c.used>=c.limit?'Limit reached':c.qr||(!c.phone||!ready.meta?'Setup needed':'Enabled'))
+   return '<tr><td>'+esc(c.name)+'<small>'+esc(c.email)+'</small></td><td>'+esc(c.plan)+'<small>'+money(c.monthly)+'/mo</small></td><td>'+c.used+' / '+c.limit+'<progress max="'+c.limit+'" value="'+c.used+'"></progress></td><td>'+tag(status,c.health?.alert??(status!=='Enabled'))+'<small>'+(end?new Date(end).toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata'}):'Pending')+'</small></td><td>'+esc(c.pay)+(checkout?'<br><button class="link" data-pay="'+c.id+'">Create subscription</button>':c.link&&c.pay==='created'?'<br><a href="'+esc(c.link)+'" target="_blank" rel="noopener">Checkout ↗</a>':'')+'</td><td>'+c.sessions+' / '+c.sessionLimit+' sessions'+(c.sessions?'<br><button class="link" data-devices="'+c.id+'">Browsers</button> · <button class="link" data-reset="'+c.id+'">Sign out all</button>':'')+'</td><td><button class="light" data-client="'+c.id+'">Manage</button></td></tr>'
   }).join('')+'</tbody></table>':'<div class="empty">'+(clients.length?'No matching accounts.':'No client accounts yet. Create a draft to get started.')+'</div>'
  }
  const f=$('clientForm')

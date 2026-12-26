@@ -1,3 +1,5 @@
+import {security,factor,record} from '../../cloud/security.js'
+import {overview,providerSetup} from '../../cloud/health.js'
 import {devices,activity} from '../../cloud/devices.js'
 import {settings as groupSettings} from '../../cloud/groups.js'
 import {publicQuote} from '../../cloud/quotation.js'
@@ -91,9 +93,14 @@ export async function onRequest(ctx){
    await db.batch([sql('DELETE FROM sessions WHERE expires<=?',now),sql('DELETE FROM counters WHERE expiry<?',now)])
    if(guest){
     if(logged&&id===c.id)return json(await portal(c.id))
+    const capacity=await sql('SELECT plan,(SELECT count(*) FROM sessions WHERE account=? AND expires>?) AS used FROM accounts WHERE id=?',c.id,now,c.id).first()
+    if(capacity.used>=(sessionLimits[capacity.plan]||1))return bad('Login limit reached. Sign out on another browser or ask your admin to reset sessions. Sessions expire after 8 hours.',409)
+    const check=await factor(env,c.id,d.code)
+    if(!check.ok)return bad('Enter a fresh authenticator code or your unused recovery code. After repeated attempts, wait five minutes.',401)
     // One conditional write keeps concurrent login requests within the plan.
-    const inserted=await sql("INSERT INTO sessions(token,account,expires) SELECT ?,id,? FROM accounts WHERE id=? AND hash=? AND (SELECT count(*) FROM sessions WHERE account=? AND expires>?) < CASE plan WHEN 'Growth' THEN ? WHEN 'Business' THEN ? ELSE ? END RETURNING account",await hash(t),now+age*1000,c.id,c.hash,c.id,now,sessionLimits.Growth,sessionLimits.Business,sessionLimits.Starter).first()
+    const inserted=await sql("INSERT INTO sessions(token,account,expires) SELECT ?,id,? FROM accounts WHERE id=? AND hash=? AND coalesce((SELECT secret FROM login_factors WHERE account=accounts.id),'')=? AND (SELECT count(*) FROM sessions WHERE account=? AND expires>?) < CASE plan WHEN 'Growth' THEN ? WHEN 'Business' THEN ? ELSE ? END RETURNING account",await hash(t),now+age*1000,c.id,c.hash,check.version,c.id,now,sessionLimits.Growth,sessionLimits.Business,sessionLimits.Starter).first()
     if(!inserted)return bad('Login limit reached. Sign out on another browser or ask your admin to reset sessions. Sessions expire after 8 hours.',409)
+    await record(env,c.id,request,check.recovery?'Recovery code used':'Signed in').catch(()=>{})
     await activity(db,await hash(t),request).catch(()=>{})
     if(logged)await sql('DELETE FROM sessions WHERE account=? AND token=?',id,sid).run()
    }else await sql('INSERT INTO sessions VALUES(?,?,?)',await hash(t),c.id,now+age*1000).run()
@@ -116,6 +123,15 @@ export async function onRequest(ctx){
    const c=await sql(withUsage+'WHERE a.id=?',month(),id).first()
    if(!c)return bad('Please sign in.',401)
    const client=detail(c)
+   if(route==='portal/security'){
+    const r=await security(env,id,sid,d,request)
+    return r?json(r):bad('Check your password and current code. Setup expires after ten minutes.')
+   }
+   if(route==='portal/health'){
+    const h=(await overview(env,id))(client)
+    const other=await sql('SELECT s.expires AS until,a.device FROM sessions s LEFT JOIN session_activity a ON a.token=s.token WHERE s.account=? AND s.token<>? AND s.expires>? ORDER BY s.expires DESC LIMIT 1',id,sid,Date.now()).first()
+    return json({...h,other:other||null})
+   }
    if(route==='portal/groups'){
     const result=await groupSettings(env,client,d)
     return result?json(result):bad('Refresh the group list and check your settings.')
@@ -220,14 +236,16 @@ export async function onRequest(ctx){
   if(route==='clients/list'){
    const counts=await rows('SELECT account,count(*) n FROM sessions WHERE expires>? GROUP BY account',Date.now())
    const clients=(await rows("SELECT a.*,s.pay,s.paidUntil,s.link, (SELECT count(*) FROM messages WHERE account=a.id AND period=? AND state IN ('sent','pending')) AS used FROM accounts a LEFT JOIN subscriptions s ON s.client=a.id WHERE a.id!='admin' ORDER BY created DESC LIMIT 300",month())).map(detail)
+   const monitor=await overview(env)
    const states=await rows("SELECT q.account,q.state,b.running FROM qr_links q LEFT JOIN assistants b ON b.account=q.account")
    const online=(await qrStatus(env,'admin',sid)).online
    for(const c of clients){
+    c.health=monitor(c)
     c.sessions=counts.find(x=>x.account===c.id)?.n||0
     const q=states.find(x=>x.account===c.id)
     if(q)c.qr=!online?'Offline':q.state==='connected'?(q.running?'Enabled':'Linked'):q.state
    }
-   return json({clients,ready:{...ready(env),online}})
+   return json({clients,ready:{...ready(env),...providerSetup(env),online}})
   }
   if(route==='clients/checkout'){
    return await checkout(env,d.id)?json({created:true}):bad('Check plan, provider keys and subscription status before retrying.')

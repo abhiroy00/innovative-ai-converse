@@ -123,3 +123,16 @@
 #groupCard{grid-column:1/-1;scroll-margin-top:100px}
 #deviceList .row{border-top:1px solid #dce6e3;padding:16px 0;margin-top:12px;flex-wrap:wrap;gap:10px}
 #deviceList small{display:block;margin-top:6px}
+#deliveryPanel{border-left:4px solid #16856e;grid-column:1/-1}
+#deliveryPanel.attention{border-left-color:#ce7117}
+#deliveryPanel h2{margin:0}
+#deliveryPanel a{display:inline-block;margin:10px 0;text-decoration:underline;text-underline-offset:4px}
+#healthValues{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:14px;background:#f2f7f5;padding:16px;border-radius:12px;margin:10px 0}
+#healthValues small{display:block}
+#healthValues strong{font-size:16px}
+#securityCard{grid-column:1/-1}
+#securityCard summary{font-weight:700;cursor:pointer}
+#securityCard code{display:block;background:#eef6f3;padding:12px;overflow-wrap:anywhere;user-select:all;margin:8px 0}
+#securityCard input[type=checkbox]{width:auto}
+#securityCard button{margin-top:12px}
+#securityError{color:#a33814}

@@ -5,6 +5,7 @@
 <p>Sign in to set up your WhatsApp assistant.</p>
 <label>Email<input required id="email" type="email" autocomplete="username"></label>
 <label>Password<input required id="password" type="password" autocomplete="current-password"></label>
+<label>Authenticator or recovery code <small>Only if two-step login is enabled</small><input id="otpLogin" type="text" autocomplete="one-time-code" maxlength="24"></label>
 <button>Sign in</button><div id="authError" role="alert"></div><a href="/plans">View plans &amp; request access ↗</a></form></section>
 <main id="portal" hidden>
 <header><div class="identity"><img src="/logo.svg" alt="" width="36" height="36"><div><small>INNOVATIVE AI</small><strong id="company"></strong></div></div><div class="actions"><a href="/sales" class="btn">Sales desk ↗</a><button id="exit" class="light">Sign out</button></div></header>
@@ -16,6 +17,22 @@
 <div><small>Access through · IST</small><strong id="endDate"></strong><span id="access"></span></div>
 </section><div class="card row"><div><strong id="sessionCount"></strong><small>One WhatsApp number per workspace. Browsers share the same reply allowance. Sessions expire after 8 hours.</small></div><button class="light" id="otherSessions">Sign out other browsers</button></div><div class="card" id="devices"><strong>Active browsers</strong><p>Browser names are estimates. Last activity updates about once a minute.</p><button type="button" id="refreshDevices" class="light">Refresh list</button><div id="deviceList" aria-live="polite"></div></div></details>
 <nav id="journey" aria-label="Assistant setup"><a href="#linkCard">Connect</a><a href="#knowledgeCard">Knowledge</a><a href="#styleCard">Reply style</a><a href="#trial">Test reply</a><a href="#activate">Activate</a></nav>
+<details class="card" id="securityCard"><summary>Login security &amp; recent activity</summary>
+<p id="securityStatus" role="status">Checking login settings…</p>
+<form id="securityForm" hidden>
+<label>Current password<input required type="password" id="currentPassword" autocomplete="current-password"></label>
+<div id="setupKeys" hidden><p>In your authenticator app add a time-based account named Innovative AI. Enter the setup key below. Setup expires in 10 minutes.</p>
+<strong>Setup key</strong><code id="setupSecret"></code>
+<strong>Single-use recovery code</strong><code id="backupCode"></code>
+<label><input type="checkbox" id="savedBackup"> I saved this recovery code separately. It works with my password if I lose my phone.</label></div>
+<label id="securityToken" hidden>Fresh authenticator or recovery code<input type="text" id="securityCode" autocomplete="one-time-code" maxlength="24"></label>
+<small>Enabling or disabling two-step login signs out all other browsers. It does not disconnect WhatsApp.</small>
+<button id="updateSecurity">Set up two-step login</button></form>
+<p role="alert" id="securityError"></p><h3>Recent sign-ins and security changes</h3><div id="securityEvents"></div></details>
+<section class="card" id="deliveryPanel" hidden>
+<div class="row"><h2 id="deliveryTitle" role="status"></h2><button type="button" class="light" id="healthRefresh">Refresh status</button></div>
+<a id="nextAction"></a><p id="loginAlert" hidden role="status"></p><div id="healthValues"></div>
+<small id="healthTime"></small></section>
 <section id="linkCard" class="card row">
 <svg class="art" aria-hidden="true" viewBox="0 0 300 220" fill="none">
 <circle cx="150" cy="112" r="99" stroke="#a4eacb" stroke-opacity=".35" stroke-dasharray="4 7"/>
