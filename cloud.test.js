@@ -450,3 +450,35 @@ test('client login security, recovery and monitoring are account scoped',async t
  assert.equal((await health()).failures,1)
  assert.equal((await health()).lastSent,null)
 })
+
+test('subscription review rejects wrong plans and never extends a pending or unpaid period',async t=>{
+ const {verifySubscription}=await import('./cloud/providers.js')
+ const db=new DatabaseSync(':memory:')
+ const original=globalThis.fetch
+ t.after(()=>{db.close();globalThis.fetch=original})
+ db.exec(readFileSync('./cloud/schema.sql','utf8'))
+ db.exec("INSERT INTO subscriptions(client,subscription,plan,pay,paidUntil,updated) VALUES('a','sub_demo','plan_a','active',100,1)")
+ const env={DB:{prepare(q){return {bind(...a){return {first:()=>db.prepare(q).get(...a)}}}}},RZ_KEY_ID:'rzp_test_demo',RZ_KEY_SECRET:'mock',RZ_WEBHOOK_SECRET:'mock'}
+ const remote={id:'sub_demo',plan_id:'plan_b',status:'active',paid_count:1,current_end:1000}
+ globalThis.fetch=async (url,init)=>{
+  assert.equal(init.method,'GET')
+  assert.equal(url,'https://api.razorpay.com/v1/subscriptions/sub_demo')
+  return Response.json(remote)
+ }
+ const until=()=>db.prepare("SELECT paidUntil FROM subscriptions WHERE client='a'").get().paidUntil
+ assert.equal(await verifySubscription(env,'other'),false)
+ await assert.rejects(verifySubscription(env,'a'),/Wrong plan/)
+ remote.plan_id='plan_a'
+ remote.status='pending'
+ assert.equal(await verifySubscription(env,'a'),true)
+ assert.equal(until(),100)
+ remote.status='active';remote.paid_count=0
+ await verifySubscription(env,'a')
+ assert.equal(until(),100)
+ remote.paid_count=1
+ await verifySubscription(env,'a')
+ assert.equal(until(),1000000)
+ remote.current_end='invalid'
+ await assert.rejects(verifySubscription(env,'a'),/Invalid period/)
+ assert.equal(until(),1000000)
+})

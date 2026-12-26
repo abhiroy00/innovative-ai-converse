@@ -10,7 +10,7 @@ import {sales} from '../../cloud/sales.js'
 import {notes,saveNotes} from '../../cloud/notes.js'
 import {relay,link as qrLink,status as qrStatus} from '../../cloud/qr.js'
 import {begin,connect,disconnect,profile,writeProfile,compose} from '../../cloud/assistant.js'
-import {ready,webhook,checkout} from '../../cloud/providers.js'
+import {ready,webhook,checkout,verifySubscription} from '../../cloud/providers.js'
 import {hash,random,pass,same,plans,sessionLimits,detail,faq} from '../../cloud/common.js'
 import {ask,allow} from '../../cloud/answer.js'
 const json=(v,status=200,headers={})=>Response.json(v,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...headers}})
@@ -262,6 +262,11 @@ export async function onRequest(ctx){
     if(q)c.qr=!online?'Offline':q.state==='connected'?(q.running?'Enabled':'Linked'):q.state
    }
    return json({clients,ready:{...ready(env),...providerSetup(env),online}})
+  }
+  if(route==='clients/verify'){
+   if(id!=='admin'||typeof d.id!=='string'||!d.id||d.id.length>100)return bad('Select a client.')
+   if(!await allow(db,'verify-sub:'+d.id,3,60000))return bad('Wait one minute before checking again.',429)
+   return await verifySubscription(env,d.id)?json({verified:true}):bad('Check provider configuration and subscription ID.')
   }
   if(route==='clients/checkout'){
    return await checkout(env,d.id)?json({created:true}):bad('Check plan, provider keys and subscription status before retrying.')

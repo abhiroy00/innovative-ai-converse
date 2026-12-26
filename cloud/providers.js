@@ -35,14 +35,23 @@ export async function checkout(env,id){
  await statement(env,"UPDATE subscriptions SET subscription=?,pay='created',link=?,updated=? WHERE client=?",sub.id,sub.short_url,Date.now(),id).run()
  return true
 }
+export async function verifySubscription(env,client){
+ if(!ready(env).billing||typeof client!=='string'||!client||client==='admin')return false
+ const row=await statement(env,'SELECT subscription FROM subscriptions WHERE client=?',client).first()
+ return row?.subscription?!!(await reconcile(env,row.subscription)):false
+}
 async function reconcile(env,id){
  if(!ready(env).billing||!/^sub_\w+$/.test(id))return
  const c=await statement(env,'SELECT * FROM subscriptions WHERE subscription=?',id).first()
  if(!c)return
  const remote=await razor(env,'subscriptions/'+id)
  if(remote.id!==id||remote.plan_id!==c.plan)throw Error('Wrong plan')
- const end=remote.paid_count>0&&remote.current_end?remote.current_end*1000:c.paidUntil
- await statement(env,'UPDATE subscriptions SET pay=?,paidUntil=?,updated=? WHERE subscription=? AND updated=?',remote.status,end,Date.now(),id,c.updated).run()
+ if(!['created','authenticated','active','pending','halted','paused','cancelled','completed','expired'].includes(remote.status)||!Number.isSafeInteger(remote.paid_count)||remote.paid_count<0)throw Error('Invalid subscription')
+ if(remote.current_end!=null&&(!Number.isSafeInteger(remote.current_end*1000)||!Number.isInteger(remote.current_end)||remote.current_end<=0))throw Error('Invalid period')
+ const end=remote.paid_count>0&&remote.current_end&&remote.status==='active'?remote.current_end*1000:c.paidUntil
+ const saved=await statement(env,'UPDATE subscriptions SET pay=?,paidUntil=?,updated=? WHERE subscription=? AND updated=? RETURNING client',remote.status,end,Math.max(Date.now(),c.updated+1),id,c.updated).first()
+ if(!saved)throw Error('Concurrent subscription update')
+ return true
 }
 async function incoming(env,phone,m){
  if(!ready(env).meta||m.type!=='text'||!m.text?.body||!m.id||!/^\d{6,18}$/.test(m.from)||!/^\d+$/.test(phone))return

@@ -3,15 +3,15 @@ async function clientManager({api,esc,money,tag,draft}){
  const $=id=>document.getElementById(id)
  target.innerHTML='<div class="card">Loading workspaces…</div>'
  try{
- const {clients,ready}=await api('clients/list')
+ let {clients,ready}=await api('clients/list')
  if(location.hash!=='#clients')return
- const urgent=clients.filter(c=>c.active&&c.health?.alert)
+ const attention=c=>c.active&&c.health?.alert
  const active=clients.filter(c=>c.active)
  const count=clients.reduce((n,c)=>n+c.used,0)
  const metric=(k,v)=>'<div class="card metric"><small>'+k+'</small><strong>'+esc(v)+'</strong></div>'
  const provider=(name,ok,desc)=>'<div class="line"><div><strong>'+name+'</strong><small>'+desc+'</small></div>'+tag(ok?'Keys set':'Not configured',!ok)+'</div>'
  target.innerHTML='<div class="tiles">'+metric('Client accounts',clients.length)+metric('Access enabled',active.length)+metric('Monthly plan value',money(active.reduce((s,c)=>s+c.monthly,0)))+metric('Replies this month',count)+'</div>'+
- '<section class="card"><div class="row"><h2>Connection alerts · '+urgent.length+'</h2><button id="checkHealth" class="light">Refresh status</button></div>'+ (urgent.map(c=>'<div class="line"><div><strong>'+esc(c.name)+'</strong><small>'+esc(c.health.action)+'</small></div>'+tag(esc(c.health.title),true)+'</div>').join('')||'<p>No active accounts need attention.</p>')+'</section>'+
+ '<section class="card"><div class="row"><h2>Workspace alerts</h2><button id="checkHealth" class="light">Refresh status</button></div>'+ '<small id="checked" role="status"></small><div id="notices"></div></section>'+
  '<section class="card"><div class="row"><h2>Client workspaces</h2><div class="actions"><a href="/portal" target="_blank" rel="noopener">Client login ↗</a><button id="createClient">+ New client</button></div></div><p>Each account has its own login, FAQ, message history and monthly allowance. Plan value excludes setup fees and does not track cash received.</p><div id="segments" class="actions"></div><input id="findClient" placeholder="Search company or email" aria-label="Search clients"><div id="accounts" class="scroll"></div></section>'+
  '<div class="pair integration"><section class="card"><h2>Integration settings</h2>'+
  '<div class="line"><strong>WhatsApp Web connector</strong>'+tag(ready.online?'Online':'Offline',!ready.online)+'</div>'+
@@ -19,6 +19,7 @@ async function clientManager({api,esc,money,tag,draft}){
  provider('Meta client onboarding',ready.signup,ready.missing?.length?'Missing settings · '+esc(ready.missing.join(', ')):ready.signup?'Embedded signup configured':'Check ID, graph version and token key format')+
  '<small>Webhook callback</small><code>'+esc(location.origin)+'/api/hooks/meta</code>'+
  provider('Razorpay · '+ready.mode,ready.billing,'Plan IDs: '+(ready.plans.join(', ')||'none'))+
+ '<small>Razorpay subscription webhook</small><code>'+esc(location.origin)+'/api/hooks/razorpay</code>'+
  provider('Website AI',ready.ai,'Customer portals preview approved FAQ answers')+
  '<small>These checks confirm local configuration only. Live connectivity and webhooks need verification.</small></section>'+
  '<section class="card dark"><h2>Onboarding checklist</h2><p>1. Create the account and add approved FAQ replies.</p><p>2. Leave Meta phone ID blank. Set the access date, confirm billing and enable access.</p><p>3. Share the portal login privately. The client connects through Meta, writes a prompt and turns replies on.</p><a href="/portal" target="_blank" rel="noopener">Preview client sign-in ↗</a></section></div>'+
@@ -29,12 +30,49 @@ async function clientManager({api,esc,money,tag,draft}){
  '<label>Connection method<select id="channel"><option value="qr">Client connects with Meta</option><option value="meta">Meta Cloud API</option></select><small id="channelHelp"></small></label><label id="metaField">Meta phone number ID<input name="phone" inputmode="numeric" pattern="[0-9]{5,30}" placeholder="ID from Meta Business Manager"></label>'+
  '<label>Approved FAQ replies<textarea name="faq" maxlength="20000" rows="5" placeholder="hours timing | We open at 10 AM.&#10;address location | Our store is in Delhi."></textarea><small>Enter keywords, a vertical bar and the approved answer on each line. Use only this client’s content.</small></label>'+
  '<label class="toggle"><input name="enabled" type="checkbox"> Enable automated replies within the access period</label><div id="clientError" role="alert"></div><button id="saveClient">Save client</button></form></dialog>'
- $('checkHealth').onclick=()=>clientManager({api,esc,money,tag})
+ const refresh=$('checkHealth')
+ const due=c=>c.active&&(c.pay==='manual'?c.renew:c.paidUntil)<=Date.now()+604800000
+ const full=c=>c.sessions>=c.sessionLimit
+ const billing=c=>!['manual','active','completed'].includes(c.pay)
+ function notices(){
+  $('checked').textContent='Checked '+new Date().toLocaleTimeString()+' · Refreshes every minute while visible'
+  $('notices').innerHTML=clients.map(c=>{
+   const issues=[]
+   if(attention(c))issues.push([c.health.title,c.health.action].filter(Boolean).join(' — '))
+   if(due(c))issues.push('Access ends '+new Date(c.pay==='manual'?c.renew:c.paidUntil).toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata'}))
+   if(full(c))issues.push('All '+c.sessionLimit+' browser slots in use')
+   if(billing(c))issues.push('Subscription '+c.pay)
+   return issues.length?'<div class="line"><div><strong>'+esc(c.name)+'</strong><small>'+esc(issues.join(' · '))+'</small></div><button class="light" data-view="'+esc(c.id)+'">Review</button></div>':''
+  }).join('')||'<p>No active alerts.</p>'
+ }
+ $('notices').onclick=e=>{
+  const c=clients.find(x=>x.id===e.target.dataset.view)
+  if(c){segment='All clients';$('findClient').value=c.email;draw();$('findClient').focus()}
+ }
+ async function update(){
+  if(!refresh.isConnected||refresh.disabled||document.hidden||document.querySelector('dialog[open]'))return
+  refresh.disabled=true
+  try{
+   const next=await api('clients/list')
+   if(!refresh.isConnected||document.querySelector('dialog[open]'))return
+   clients=next.clients;ready=next.ready
+   notices();draw()
+   const enabled=clients.filter(c=>c.active)
+   const values=[clients.length,enabled.length,money(enabled.reduce((n,c)=>n+c.monthly,0)),clients.reduce((n,c)=>n+c.used,0)]
+   target.querySelectorAll('.tiles .metric strong').forEach((v,i)=>v.textContent=values[i])
+  }catch{if(refresh.isConnected)$('checked').textContent='Refresh failed. Showing previous results.'}
+  finally{refresh.disabled=false}
+ }
+ refresh.onclick=update
+ const timer=setInterval(()=>refresh.isConnected?update():clearInterval(timer),60000)
+ notices()
  const segments={
-  'Attention':c=>c.active&&c.health?.alert,
+  'Attention':attention,
+  'Browser slots full':full,
+  'Billing review':billing,
   'All clients':()=>true,
   'Needs linking':c=>c.active&&!c.phone&&!['Linked','Enabled'].includes(c.qr),
-  'Due in 7 days':c=>c.active&&(c.pay==='manual'?c.renew:c.paidUntil)<Date.now()+604800000,
+  'Due in 7 days':due,
   'Usage ≥ 80%':c=>c.active&&c.used>=c.limit*.8,
   'Inactive':c=>!c.active
  }
@@ -52,7 +90,7 @@ async function clientManager({api,esc,money,tag,draft}){
    const end=c.pay==='manual'?c.renew:c.paidUntil
    const checkout=ready.billing&&ready.plans.includes(c.plan)&&c.pay==='manual'
    const status=c.health?.title||(!c.enabled?'Paused':!c.active?'Inactive':c.used>=c.limit?'Limit reached':c.qr||(!c.phone||!ready.meta?'Setup needed':'Enabled'))
-   return '<tr><td>'+esc(c.name)+'<small>'+esc(c.email)+'</small></td><td>'+esc(c.plan)+'<small>'+money(c.monthly)+'/mo</small></td><td>'+c.used+' / '+c.limit+'<progress max="'+c.limit+'" value="'+c.used+'"></progress></td><td>'+tag(status,c.health?.alert??(status!=='Enabled'))+'<small>'+(end?new Date(end).toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata'}):'Pending')+'</small></td><td>'+esc(c.pay)+(checkout?'<br><button class="link" data-pay="'+c.id+'">Create subscription</button>':c.link&&c.pay==='created'?'<br><a href="'+esc(c.link)+'" target="_blank" rel="noopener">Checkout ↗</a>':'')+'</td><td>'+c.sessions+' / '+c.sessionLimit+' sessions'+(c.sessions?'<br><button class="link" data-devices="'+c.id+'">Browsers</button> · <button class="link" data-reset="'+c.id+'">Sign out all</button>':'')+'</td><td><button class="light" data-client="'+c.id+'">Manage</button></td></tr>'
+   return '<tr><td>'+esc(c.name)+'<small>'+esc(c.email)+'</small></td><td>'+esc(c.plan)+'<small>'+money(c.monthly)+'/mo</small></td><td>'+c.used+' / '+c.limit+'<progress max="'+c.limit+'" value="'+c.used+'"></progress></td><td>'+tag(status,c.health?.alert??(status!=='Enabled'))+'<small>'+(end?new Date(end).toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata'}):'Pending')+'</small></td><td>'+esc(c.pay)+(ready.billing&&!['manual','creating'].includes(c.pay)?'<br><button class="link" data-verify="'+esc(c.id)+'">Verify status</button>':'')+(checkout?'<br><button class="link" data-pay="'+c.id+'">Create subscription</button>':c.link&&c.pay==='created'?'<br><a href="'+esc(c.link)+'" target="_blank" rel="noopener">Checkout ↗</a>':'')+'</td><td>'+c.sessions+' / '+c.sessionLimit+' sessions'+(c.sessions?'<br><button class="link" data-devices="'+c.id+'">Browsers</button> · <button class="link" data-reset="'+c.id+'">Sign out all</button>':'')+'</td><td><button class="light" data-client="'+c.id+'">Manage</button></td></tr>'
   }).join('')+'</tbody></table>':'<div class="empty">'+(clients.length?'No matching accounts.':'No client accounts yet. Create a draft to get started.')+'</div>'
  }
  const f=$('clientForm')
@@ -91,6 +129,16 @@ async function clientManager({api,esc,money,tag,draft}){
  $('dismiss').onclick=()=>$('clientDialog').close()
  $('accounts').onclick=async e=>{
   const d=e.target.dataset
+  if(d.verify){
+   e.target.disabled=true
+   try{
+    await api('clients/verify',{id:d.verify})
+    await update()
+    if(refresh.isConnected&&$('checked').textContent.startsWith('Checked'))$('checked').textContent='Subscription verified · '+$('checked').textContent
+   }catch(err){alert(err.message)}
+   finally{e.target.disabled=false}
+   return
+  }
   if(d.devices){
    const client=clients.find(c=>c.id===d.devices)
    const panel=document.createElement('dialog')

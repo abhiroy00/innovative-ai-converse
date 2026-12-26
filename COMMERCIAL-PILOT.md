@@ -29,7 +29,7 @@ Agents can see the latest message for up to 100 assigned buyers. Managers have t
 
 ## Remaining integrations and product work
 
-Official provider activation, real invoices and payments, approved outbound reminders, live Google Sheets and Calendar synchronization, URL ingestion, a verified WhatsApp owner command channel, voice-to-reply, automatic negotiation, additional phone numbers, reseller billing, full white label and external notifications are outside this release. Owner OTP is optional. Staff OTP and self-service forgotten-password recovery remain open.
+Official provider activation, real invoices and payments, outbound payment reminders, Calendar sync, voice-to-reply, unattended negotiation, additional phone numbers, reseller billing, full white label and external notifications remain open. Google Sheets and private owner commands require setup and an end-to-end test. Owner OTP is optional. Staff OTP and self-service forgotten-password recovery remain open.
 ## Quotation and invoice register
 
 In Sales Desk → Quotes & payments, approve the draft and open Pro forma / PDF. The register keeps the original seller, amount, scope and reference. Older eligible approved quotes can generate a pro forma on demand. Expired, declined and void proposals cannot be printed from the register. Sales Desk → Invoices shows up to 300 recent documents and supports buyer, item and reference search.
@@ -49,3 +49,10 @@ Open /sales#growth with an active client plan. Each workspace has its own settin
 
 Before onboarding a paying customer, verify pairing, inbound and outbound replies with a consenting test contact, owner access, revocation and the actual payment provider. A running web dashboard alone does not establish WhatsApp delivery.
 
+## Phase 9 • Admin operations
+
+Open Admin → Clients. Workspace alerts refresh every minute with the tab visible and dialogs closed. Review a notice to find the account. Use Billing review, Due in 7 days and Browser slots full to filter. Closing the dashboard stops monitoring in that browser.
+
+Starter, Growth and Business allow 1, 2 and 3 simultaneous owner browser sessions respectively. These are browser sessions, not physical phones. Review Browsers before revoking a session. Staff seats have separate limits.
+
+For an existing Razorpay subscription, signed webhook events trigger a provider status check. If an event is delayed, select Verify status to fetch the current subscription by ID. This can update access immediately. It does not create a new charge. A pending or unpaid period cannot extend access. Confirm individual payments, refunds and settlement in Razorpay separately. Run test-mode checks before enabling live billing.
