@@ -10,26 +10,43 @@ const join=' FROM qr_links q JOIN accounts a ON a.id=q.account LEFT JOIN subscri
 export async function status(e,id,sid){
  const host=await sql(e,'SELECT seen FROM qr_host WHERE id=1').first()
  const freshHost=host?.seen>Date.now()-35000
- const online=e.QR_TEST_MODE==='yes'&&freshHost
+ let online=e.QR_TEST_MODE==='yes'&&freshHost
  const r=await sql(e,'SELECT * FROM qr_links WHERE account=?',id).first()
  if(id==='admin'&&freshHost&&await sql(e,'SELECT 1 FROM qr_restore JOIN qr_links USING(slot)').first())return {online:true,state:'idle'}
- if(!r||r.expires&&r.expires<Date.now())return {online,state:'idle'}
+ if(!r)return {online,state:'idle'}
+ const restored=!!(r.device&&await sql(e,'SELECT 1 FROM qr_restore WHERE slot=?',r.slot).first())
  if(e.QR_TEST_MODE!=='yes'){
-  if(r.device&&!r.expires&&await sql(e,'SELECT 1 FROM qr_restore WHERE slot=?',r.slot).first())return {restored:true,online:freshHost,state:r.state,linked:freshHost&&r.state==='connected'}
-  return {online:false,state:'blocked',linked:false}
+  if(!restored)return {online:false,state:'blocked',linked:false}
+  online=freshHost
  }
+ if(r.state==='relink'||r.expires&&r.expires<Date.now())return {online,restored,state:'idle',relink:restored}
  const own=r.sid===sid&&!!sid
  const fresh=online&&own&&r.updated>Date.now()-25000
- return {online,state:r.state,linked:online&&r.state==='connected',otherSession:!!r.expires&&!own,
+ return {online,restored,state:r.state,linked:online&&r.state==='connected',otherSession:!!r.expires&&!own,
   expires:r.expires,image:fresh&&r.state==='scan'?r.image:null,
   code:online&&own&&r.state==='code'?r.image:null}
 }
 export async function link(e,c,sid,action,number){
  const now=Date.now()
+ const previous=await status(e,c.id,sid)
+ if(previous.restored&&action==='remove'&&previous.expires){
+  await sql(e,"UPDATE qr_links SET state='relink',expires=0,image=NULL,sid=NULL WHERE account=? AND expires>0",c.id).run()
+  return status(e,c.id,sid)
+ }
  if(action==='remove'){
   await e.DB.batch([sql(e,'DELETE FROM qr_links WHERE account=?',c.id),sql(e,'UPDATE assistants SET running=0,revision=revision+1 WHERE account=?',c.id)])
  }else if(action==='start'||action==='phone'){
   if(!c.active||c.phone||!(await status(e,c.id,sid)).online)return false
+  if(previous.restored){
+   if(!previous.relink)return false
+   const until=now+120000
+   await e.DB.batch([
+    sql(e,"UPDATE qr_links SET state=?,sid=?,image=?,expires=?,updated=? WHERE account=? AND (state='relink' OR (expires>0 AND expires<?))",action==='phone'?'phone':'starting',sid,action==='phone'?number:null,until,now,c.id,now),
+    sql(e,'INSERT OR REPLACE INTO qr_generation SELECT slot,? FROM qr_links WHERE account=? AND sid=? AND expires=?',random(),c.id,sid,until),
+    sql(e,'UPDATE assistants SET running=0,revision=revision+1 WHERE account=?',c.id)
+   ])
+   return status(e,c.id,sid)
+  }
   const r=await sql(e,"INSERT INTO qr_links VALUES(?,?,?,?,?,?,?,NULL) ON CONFLICT(account) DO UPDATE SET slot=excluded.slot,sid=excluded.sid,state=excluded.state,image=excluded.image,updated=excluded.updated,expires=excluded.expires,device=NULL WHERE qr_links.expires>0 AND qr_links.expires<? RETURNING slot",c.id,random(),sid,action==='phone'?'phone':'starting',action==='phone'?number:null,now,now+120000,now).first()
   if(r)await sql(e,'UPDATE assistants SET running=0,revision=revision+1 WHERE account=?',c.id).run()
  }
@@ -41,14 +58,14 @@ export async function relay(e,token,d){
  const now=Date.now()
  if(d.action==='vault')return vault(e,d)
  if(e.QR_TEST_MODE!=='yes'&&d.action!=='receipt'){
-  const restored=await sql(e,"SELECT q.slot FROM qr_links q JOIN qr_restore r ON q.slot=r.slot WHERE q.device IS NOT NULL AND q.expires=0").all()
+  const restored=await sql(e,"SELECT q.slot FROM qr_links q JOIN qr_restore r ON q.slot=r.slot WHERE q.device IS NOT NULL").all()
   if(!restored.results.length)return null
   if(d.action==='poll'){
-   const rows=await sql(e,"SELECT 0 AS media,q.slot,q.device,q.state,q.account,b.running"+join+"JOIN qr_restore r ON r.slot=q.slot LEFT JOIN assistants b ON b.account=q.account WHERE q.device IS NOT NULL AND q.expires=0 AND "+live,now).all()
+   const rows=await sql(e,"SELECT 0 AS media,q.slot,CASE WHEN q.expires=0 THEN q.device END AS device,q.state,q.account,b.running,q.expires,CASE WHEN q.state='phone' THEN q.image END AS number,(SELECT gen FROM qr_generation WHERE slot=q.slot) AS gen"+join+"JOIN qr_restore r ON r.slot=q.slot LEFT JOIN assistants b ON b.account=q.account WHERE q.device IS NOT NULL AND "+live,now).all()
    if(!rows.results.length)return null
    if(host.seen<now-35000)await sql(e,"UPDATE qr_links SET state='reconnecting' WHERE state='connected' AND slot IN (SELECT slot FROM qr_restore)").run()
    await sql(e,'UPDATE qr_host SET seen=? WHERE id=1',now).run()
-   return groupPoll(e,rows.results,d.groupMentions===true)
+   return groupPoll(e,rows.results.filter(r=>r.state!=='relink'&&(!r.expires||r.expires>now)),d.groupMentions===true)
   }
   if(!restored.results.some(r=>r.slot===d.slot)||d.action==='media'||d.action==='reply'&&d.preflight!==true)return null
  }
@@ -71,6 +88,10 @@ export async function relay(e,token,d){
   return {}
  }
  if(d.action==='state'){
+  if(d.state==='relink'){
+   await e.DB.batch([sql(e,"UPDATE qr_links SET state='relink',expires=0,image=NULL,sid=NULL,updated=? WHERE slot=?",now,slot),sql(e,"UPDATE assistants SET running=0,revision=revision+1 WHERE account=(SELECT account FROM qr_links WHERE slot=?)",slot)])
+   return {}
+  }
   if(d.state==='restart'){
    await sql(e,"UPDATE qr_links SET state='starting',image=NULL WHERE slot=? AND expires>0",slot).run()
   }else if(d.state==='code'&&typeof d.code==='string'&&/^[A-Z0-9]{8}$/.test(d.code)){
@@ -80,7 +101,7 @@ export async function relay(e,token,d){
   }else if(d.state==='scan'&&/^data:image\/png;base64,[\w+/=]+$/.test(d.image)){
    await sql(e,"UPDATE qr_links SET state='scan',image=?,updated=? WHERE slot=? AND state IN ('starting','scan','reconnecting') AND expires>?",d.image,now,slot,now).run()
   }else if(d.state==='connected'&&/^[a-f0-9]{64}$/.test(d.device)){
-   const ok=await sql(e,"UPDATE OR IGNORE qr_links SET state='connected',device=?,expires=0,sid=NULL,image=NULL,updated=? WHERE slot=? AND (expires=0 OR expires>?) AND (device IS NULL OR device=?) RETURNING account",d.device,now,slot,now,d.device).first()
+   const ok=await sql(e,"UPDATE OR IGNORE qr_links SET state='connected',device=?,expires=0,sid=NULL,image=NULL,updated=? WHERE slot=? AND state!='relink' AND (expires=0 OR expires>?) AND (device IS NULL OR device=?) RETURNING account",d.device,now,slot,now,d.device).first()
    return {accepted:!!ok}
   }else if(d.state==='reconnecting')await sql(e,"UPDATE qr_links SET state=CASE WHEN expires>0 THEN 'failed' ELSE 'reconnecting' END,image=NULL WHERE slot=?",slot).run()
   return {}

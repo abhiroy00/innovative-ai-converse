@@ -17,7 +17,7 @@ const sessions=new Map(),pending=new Map()
 async function lost(slot){
  if(process.env.PRESERVE_PAIRING==='yes'){
   console.warn('Pairing needs review. Saved link retained.')
-  await call('state',{slot,state:'reconnecting'})
+  await call('state',{slot,state:'relink'})
   return
  }
  await call('lost',{slot})
@@ -44,10 +44,10 @@ if(remote){
 const acceptsGroup=(item,gid)=>item.all?!item.groups.has(gid):item.groups.has(gid)
 async function open(row){
  const {slot}=row
- const item={all:!!row.all,groups:new Set(row.groups||[]),media:row.media,running:row.running,device:row.device}
+ const item={gen:row.gen,all:!!row.all,groups:new Set(row.groups||[]),media:row.media,running:row.running,device:row.device}
  sessions.set(slot,item)
  const alive=()=>sessions.get(slot)===item
- const auth=await useMultiFileAuthState(path(slot))
+ const auth=await useMultiFileAuthState(path(row.gen||slot))
  const {state}=auth
  const durable=fn=>async(...args)=>{
   const result=await fn(...args)
@@ -85,6 +85,7 @@ async function open(row){
   if(u.connection==='close'){
    sessions.delete(slot)
    const reason=u.lastDisconnect?.error?.output?.statusCode
+   console.info('Disconnect status',Number(reason))
    if([DisconnectReason.loggedOut,DisconnectReason.badSession,DisconnectReason.connectionReplaced].includes(reason))lost(slot).catch(()=>{})
    else if(reason!==DisconnectReason.restartRequired||item.device)call('state',{slot,state:'reconnecting'}).catch(()=>{})
    else if(!item.device)call('state',{slot,state:'restart'}).catch(()=>{})
@@ -152,7 +153,7 @@ async function publish(slot,item){
    const {accepted}=await call('state',{slot,state:'connected',device:item.device})
    item.accepted=accepted
    if(accepted)console.info('WhatsApp connected and acknowledged')
-   if(!accepted)await lost(slot)
+   if(!accepted){item.sock.end();await lost(slot)}
   }else if(item.code){
    await call('state',{slot,state:'code',code:item.code})
    item.last=Date.now()
@@ -177,6 +178,11 @@ async function poll(){
   for(const row of slots){
    const item=sessions.get(row.slot)
    if(!row.device)delay=2300
+   if(item&&item.gen!==row.gen){
+    sessions.delete(row.slot)
+    item.sock?.end()
+    continue
+   }
    if(!item){
     if(['failed','code'].includes(row.state))continue
     try{await open(row)}catch{sessions.delete(row.slot);console.warn('Pairing socket could not open')}

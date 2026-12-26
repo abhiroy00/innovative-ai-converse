@@ -1,0 +1,40 @@
+﻿[Unit]
+Description=Innovative AI WhatsApp connector
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=8
+
+[Service]
+User=ias-whatsapp
+Group=ias-whatsapp
+WorkingDirectory=/opt/ias-whatsapp/runner
+StateDirectory=ias-whatsapp
+StateDirectoryMode=0700
+Environment=QR_HOME=/var/lib/ias-whatsapp
+Environment=NODE_ENV=production
+Environment=PRESERVE_PAIRING=yes
+ExecStart=/opt/ias-whatsapp/node index.js
+Restart=always
+RestartSec=12
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+ProtectKernelModules=true
+CapabilityBoundingSet=
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=169.254.169.254/32
+IPAddressDeny=fd00:ec2::254/128
+MemoryMax=384M
+CPUQuota=35%
+TasksMax=64
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target
