@@ -1,5 +1,6 @@
 import {sheetData} from '../../cloud/growth.js'
 import {website} from '../../cloud/website.js'
+import {agency,agencyProfile} from '../../cloud/agency.js'
 import {brand,recovery,service,maintenance} from '../../cloud/service.js'
 import {signup,review,referral} from '../../cloud/trials.js'
 import {manageTeam,memberAPI} from '../../cloud/team.js'
@@ -95,6 +96,7 @@ export async function onRequest(ctx){
    if(!c)return null
    const visible=detail(c)
    visible.trial=!!await sql('SELECT 1 FROM trial_requests WHERE id=? AND ends=? AND started IS NOT NULL',account,c.renew).first()&&!c.pay&&c.plan==='Starter'
+   await agencyProfile(db,visible)
    visible.sessions=(await sql('SELECT count(*) n FROM sessions WHERE account=? AND expires>?',account,Date.now()).first()).n
    visible.assistant=await profile(env,visible,sid)
    delete visible.faq;delete visible.phone
@@ -124,6 +126,7 @@ export async function onRequest(ctx){
    return json(guest?await portal(c.id):{logged:true},200,cookie(key,t,age))
   }
   if(!logged)return bad('Please sign in.',401)
+  if(route==='portal/agency'||route==='agency')return await agency(db,id,d,json,bad)
   if(route==='portal/service'||route==='service')return await service(env,id,d,json,bad)
   if(guest)await activity(db,sid,request).catch(()=>{})
   if(route==='portal/devices'||route==='clients/devices'){
@@ -266,7 +269,7 @@ export async function onRequest(ctx){
    const filter="a.id!='admin' AND (?='' OR instr(lower(a.name||' '||a.email),lower(?))>0)"
    const total=(await sql('SELECT count(*) AS n FROM accounts a WHERE '+filter,term,term).first()).n
    const size=100,page=Math.min(Math.max(0,Math.ceil(total/size)-1),Number.isSafeInteger(d.page)?Math.max(0,d.page):0)
-   const clients=(await rows("SELECT a.*,s.pay,s.paidUntil,s.link,t.ends,q.state,b.running,(SELECT count(*) FROM sessions WHERE account=a.id AND expires>?) AS browsers,(SELECT count(*) FROM messages WHERE account=a.id AND period=? AND state IN ('sent','pending')) AS used FROM accounts a LEFT JOIN subscriptions s ON s.client=a.id LEFT JOIN trial_requests t ON t.id=a.id AND t.started IS NOT NULL LEFT JOIN qr_links q ON q.account=a.id LEFT JOIN assistants b ON b.account=a.id WHERE "+filter+" ORDER BY a.created DESC,a.id LIMIT ? OFFSET ?",Date.now(),month(),term,term,size,page*size)).map(x=>({...detail(x),trial:!x.pay&&x.plan==='Starter'&&x.ends===x.renew,sessions:x.browsers,state:x.state,running:x.running}))
+   const clients=(await rows("SELECT a.*,s.pay,s.paidUntil,s.link,t.ends,g.enabled agency_on,m.price,m.plan agreed,q.state,b.running,(SELECT count(*) FROM sessions WHERE account=a.id AND expires>?) AS browsers,(SELECT count(*) FROM messages WHERE account=a.id AND period=? AND state IN ('sent','pending')) AS used FROM accounts a LEFT JOIN subscriptions s ON s.client=a.id LEFT JOIN trial_requests t ON t.id=a.id AND t.started IS NOT NULL LEFT JOIN agency_clients m ON m.client=a.id LEFT JOIN agencies g ON g.owner=m.owner LEFT JOIN qr_links q ON q.account=a.id LEFT JOIN assistants b ON b.account=a.id WHERE "+filter+" ORDER BY a.created DESC,a.id LIMIT ? OFFSET ?",Date.now(),month(),term,term,size,page*size)).map(x=>({...detail(x),agency:!!x.agency_on,...(x.agency_on&&!x.pay&&x.plan===x.agreed?{monthly:x.price}:{}),trial:!x.pay&&x.plan==='Starter'&&x.ends===x.renew,sessions:x.browsers,state:x.state,running:x.running}))
    const monitor=await overview(env,null,clients.map(c=>c.id))
    const online=(await qrStatus(env,'admin',sid)).online
    for(const c of clients){
@@ -281,6 +284,7 @@ export async function onRequest(ctx){
    return await verifySubscription(env,d.id)?json({verified:true}):bad('Check provider configuration and subscription ID.')
   }
   if(route==='clients/checkout'){
+   if(await sql('SELECT 1 FROM agency_clients WHERE client=?',d.id).first())return bad('Agency clients require manual billing.')
    return await checkout(env,d.id)?json({created:true}):bad('Check plan, provider keys and subscription status before retrying.')
   }
   if(route==='clients/save'){

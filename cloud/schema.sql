@@ -78,3 +78,10 @@ CREATE TABLE IF NOT EXISTS service_brand(id INTEGER PRIMARY KEY,name TEXT NOT NU
 CREATE TABLE IF NOT EXISTS service_cash(reference TEXT PRIMARY KEY,account TEXT NOT NULL,paise INTEGER NOT NULL,at INTEGER NOT NULL,voided INTEGER);
 CREATE TABLE IF NOT EXISTS service_mail(id TEXT PRIMARY KEY,account TEXT,kind TEXT,at INTEGER,state TEXT);
 CREATE TABLE IF NOT EXISTS service_clock(id INTEGER PRIMARY KEY,at INTEGER);
+CREATE TABLE IF NOT EXISTS agencies(owner TEXT PRIMARY KEY,name TEXT NOT NULL,initials TEXT NOT NULL,tone TEXT NOT NULL,rate INTEGER NOT NULL,enabled INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS agency_clients(client TEXT PRIMARY KEY,owner TEXT NOT NULL,price INTEGER NOT NULL,plan TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS agency_portfolio ON agency_clients(owner,client);
+CREATE TABLE IF NOT EXISTS agency_requests(id TEXT PRIMARY KEY,owner TEXT NOT NULL,email TEXT NOT NULL,company TEXT NOT NULL,price INTEGER NOT NULL,plan TEXT NOT NULL,created INTEGER NOT NULL,UNIQUE(owner,email));
+CREATE TABLE IF NOT EXISTS agency_commissions(reference TEXT PRIMARY KEY,owner TEXT NOT NULL,commission INTEGER NOT NULL,rate INTEGER NOT NULL,paid INTEGER);
+CREATE INDEX IF NOT EXISTS agency_earnings ON agency_commissions(owner);
+CREATE TRIGGER IF NOT EXISTS commission_capture AFTER INSERT ON service_cash BEGIN INSERT INTO agency_commissions(reference,owner,commission,rate) SELECT NEW.reference,g.owner,CAST(round(NEW.paise*g.rate/10000.0) AS INTEGER),g.rate FROM agency_clients m JOIN agencies g ON g.owner=m.owner WHERE m.client=NEW.account AND g.enabled=1; END;

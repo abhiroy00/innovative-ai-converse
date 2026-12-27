@@ -99,6 +99,17 @@ function show({client:c,events}){
  el('endDate').textContent=expiry?new Date(expiry-1).toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium'}):'Pending'
  el('access').textContent=c.active?'Active':'Inactive · Contact support'
  const a=c.assistant
+ el('agencyLink').hidden=!c.reseller
+ if(c.agencyBrand){
+  document.body.dataset.agency='yes'
+  document.querySelector('.identity small').textContent=c.agencyBrand.name
+  const mark=document.createElement('span')
+  mark.className='mark';mark.textContent=c.agencyBrand.initials
+  document.querySelector('.identity').firstElementChild.replaceWith(mark)
+  document.body.classList.remove('tone-blue','tone-plum','tone-jade')
+  document.body.classList.add('tone-'+c.agencyBrand.tone)
+  document.title=c.agencyBrand.name+' · WhatsApp assistant'
+ }
  el('company').textContent=c.name;el('gate').hidden=true;el('portal').hidden=false
  el('persona').value=a.persona||(a.qr.approved?presets[0]:'')
  renderQR(a.qr)

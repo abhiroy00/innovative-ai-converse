@@ -32,11 +32,11 @@ export async function service(env,user,d,json,bad){
   const cases=await rows(db,"SELECT c.*,a.name FROM service_cases c JOIN accounts a ON a.id=c.account WHERE ?=1 OR c.account=? ORDER BY c.state='Closed' ASC,c.updated DESC LIMIT 100",+admin,user)
   const result={cases,brand:await brand(db)}
   if(!admin)return json(result)
-  const accounts=await rows(db,"SELECT a.id,a.name,a.email,a.plan,a.enabled,a.renew,s.pay,s.paidUntil,t.ends FROM accounts a LEFT JOIN subscriptions s ON s.client=a.id LEFT JOIN trial_requests t ON t.id=a.id WHERE a.id!='admin' ORDER BY a.name")
+  const accounts=await rows(db,"SELECT a.id,a.name,a.email,a.plan,a.enabled,a.renew,s.pay,s.paidUntil,t.ends,m.price,m.plan agreed,g.enabled agency_on FROM accounts a LEFT JOIN agency_clients m ON m.client=a.id LEFT JOIN agencies g ON g.owner=m.owner LEFT JOIN subscriptions s ON s.client=a.id LEFT JOIN trial_requests t ON t.id=a.id WHERE a.id!='admin' ORDER BY a.name")
   const active=accounts.filter(c=>plans[c.plan]&&detail(c).active)
   const trial=c=>!c.pay&&c.plan==='Starter'&&c.ends===c.renew
   const totals=await run('SELECT coalesce(sum(paise),0) total,coalesce(sum(CASE WHEN at>=? THEN paise ELSE 0 END),0) recent FROM service_cash WHERE voided IS NULL',now-30*day).first()
-  return json({...result,accounts,totals,monthly:active.filter(c=>!trial(c)).reduce((n,c)=>n+plans[c.plan][0],0),trials:active.filter(trial).length,
+  return json({...result,accounts,totals,monthly:active.filter(c=>!trial(c)).reduce((n,c)=>n+(c.agency_on&&!c.pay&&c.agreed===c.plan?c.price:plans[c.plan][0]),0),trials:active.filter(trial).length,
    expiring:active.filter(c=>(c.pay?c.paidUntil:c.renew)<=now+3*day).map(c=>({name:c.name,end:c.pay?c.paidUntil:c.renew,trial:trial(c)})),
    receipts:await rows(db,'SELECT r.*,a.name FROM service_cash r JOIN accounts a ON a.id=r.account ORDER BY r.at DESC LIMIT 30'),
    requests:await rows(db,'SELECT r.account,r.requested,r.expires,a.email FROM recovery_requests r JOIN accounts a ON a.id=r.account WHERE requested>? ORDER BY requested DESC LIMIT 100',now-day),
