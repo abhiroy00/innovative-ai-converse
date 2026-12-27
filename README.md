@@ -1,6 +1,30 @@
 ﻿# Innovative AI Converse
 
-Cloudflare Pages, D1 and Workers AI. The private GitHub main branch runs npm test and npm run build before publishing. Use Node 22.21.0 with npm ci. The site uses no paid API keys.
+Cloudflare Pages serves the web app and API. D1 stores workspace data. Workers AI powers reply generation. Pushing to `main` triggers the production Pages build.
+
+## Start here
+
+Use Node 22.21.0 from the repository root. Run these commands in order.
+
+```sh
+npm ci
+npm test
+npm run build
+node preview-sales.mjs
+```
+
+Open [Sales Desk preview](http://127.0.0.1:3077/sales). The preview uses sample buyers, a temporary SQLite database and a limited set of API routes. Restart it to reset the samples. Stop it with Ctrl+C. No production login or WhatsApp pairing is needed.
+
+## Developer workflow
+
+1. Create a feature branch from the latest `main`. Run the tests and build before opening a pull request. Include any database changes and test instructions.
+2. Review [the pilot guide](COMMERCIAL-PILOT.md) for client onboarding, support, sales and billing. The frontend lives in `site/`, the Pages API in `functions/api/` and business logic in `cloud/`.
+3. Check any migrations separately before release. The Pages build publishes `dist/`. It does not migrate D1 or restart the WhatsApp connector.
+4. The persistent WhatsApp connector runs separately on AWS. Its source and systemd unit are in `runner/`, with a separate npm lockfile. Do not start a second connector with production credentials.
+
+Keep credentials, session files, logs, customer exports and database backups out of commits. Use individual GitHub accounts for collaboration. Production access is independent of repository access.
+
+## Application routes
 
 - / serves the public assistant. Source search runs in the browser. A matching question is masked and sent to the AI endpoint with a page URL and passage index. The server retrieves an allowlisted snapshot, never an arbitrary URL. It limits generations to 12 per IP per minute and 120 per project per UTC day. If AI is unavailable the website excerpt is still displayed. Free allowances are account-wide.
 - /dashboard contains fictional examples only. Changes reset on reload.
@@ -12,7 +36,7 @@ Production bindings are DB (ias-converse-prod) and AI. Schema in cloud/schema.sq
 
 Use node refresh-library.js after replacing site/knowledge.json with reviewed public site content. Only commit public snapshots. Keep previews off for production data. Roll back by reverting a commit and pushing main. Run migrations separately.
 
-WhatsApp Web and n8n are local services. They do not run on Pages. Browser preview and cloud portal are separate from the local CRM. Configure official business messaging and payment webhooks only with authorized provider access and acceptance testing.
+WhatsApp Web and optional n8n workflows run outside Pages. Browser preview and cloud portal are separate from the local CRM. Configure official business messaging and payment webhooks only with authorized provider access and acceptance testing.
 
 ## Optional provider integration
 

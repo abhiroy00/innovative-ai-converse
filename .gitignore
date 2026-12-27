@@ -8,3 +8,13 @@ dist/
 
 .qr-private/
 *.key
+.wa-private/
+*.pem
+*.p12
+*.pfx
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.zip
+*.tar.gz
