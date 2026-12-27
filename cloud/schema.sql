@@ -85,3 +85,8 @@ CREATE TABLE IF NOT EXISTS agency_requests(id TEXT PRIMARY KEY,owner TEXT NOT NU
 CREATE TABLE IF NOT EXISTS agency_commissions(reference TEXT PRIMARY KEY,owner TEXT NOT NULL,commission INTEGER NOT NULL,rate INTEGER NOT NULL,paid INTEGER);
 CREATE INDEX IF NOT EXISTS agency_earnings ON agency_commissions(owner);
 CREATE TRIGGER IF NOT EXISTS commission_capture AFTER INSERT ON service_cash BEGIN INSERT INTO agency_commissions(reference,owner,commission,rate) SELECT NEW.reference,g.owner,CAST(round(NEW.paise*g.rate/10000.0) AS INTEGER),g.rate FROM agency_clients m JOIN agencies g ON g.owner=m.owner WHERE m.client=NEW.account AND g.enabled=1; END;
+CREATE TABLE IF NOT EXISTS shops(account TEXT PRIMARY KEY,token TEXT UNIQUE NOT NULL,published INTEGER DEFAULT 0,faq TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS shop_items(account TEXT NOT NULL,sku TEXT NOT NULL,title TEXT NOT NULL,category TEXT NOT NULL,price INTEGER,details TEXT NOT NULL,available INTEGER NOT NULL,photo TEXT UNIQUE,updated INTEGER NOT NULL,PRIMARY KEY(account,sku));
+CREATE TABLE IF NOT EXISTS shop_photos(id TEXT PRIMARY KEY,jpeg BLOB NOT NULL);
+CREATE TRIGGER IF NOT EXISTS shop_remove_photo AFTER DELETE ON shop_items BEGIN DELETE FROM shop_photos WHERE id=OLD.photo; END;
+CREATE TRIGGER IF NOT EXISTS shop_replace_photo AFTER UPDATE OF photo ON shop_items WHEN OLD.photo IS NOT NEW.photo BEGIN DELETE FROM shop_photos WHERE id=OLD.photo; END;

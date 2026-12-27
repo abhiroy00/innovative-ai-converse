@@ -1,3 +1,4 @@
+import {shop,publicShop,photo,shopReply} from '../../cloud/shop.js'
 import {sheetData} from '../../cloud/growth.js'
 import {website} from '../../cloud/website.js'
 import {agency,agencyProfile} from '../../cloud/agency.js'
@@ -31,6 +32,12 @@ export async function onRequest(ctx){
  if(['hooks/meta','hooks/razorpay'].includes(route)){
   try{return await webhook(ctx)}catch{return bad('Webhook unavailable',503)}
  }
+ if(route.startsWith('product/')&&request.method==='GET'){
+  const token=(request.headers.get('Cookie')||'').split('; ').find(x=>x.startsWith('__Host-client='))?.slice(14)
+  const owner=token?await env.DB.prepare('SELECT account FROM sessions WHERE token=? AND expires>?').bind(await hash(token),Date.now()).first():null
+  const bytes=await photo(env.DB,route.slice(8),owner?.account||null)
+  return bytes?new Response(bytes,{headers:{'Content-Type':'image/jpeg','X-Content-Type-Options':'nosniff','Cache-Control':'private,no-store','Content-Security-Policy':"default-src 'none'"}}):bad('Unavailable',404)
+ }
  if(route==='sheets'&&request.method==='GET'){
   const token=request.headers.get('Authorization')?.match(/^Bearer ([a-f0-9]{64})$/)?.[1]
   const result=token&&await sheetData(env.DB,token)
@@ -49,11 +56,15 @@ export async function onRequest(ctx){
   }catch{return bad('Runner unavailable',503)}
  }
  if(request.method!=='POST'||request.headers.get('Origin')!==url.origin||request.headers.get('X-Local')!=='1')return bad('Forbidden',403)
- if(!request.body||Number(request.headers.get('Content-Length'))>(route==='portal/sales'?1450000:50000))return bad('Invalid payload')
+ if(!request.body||Number(request.headers.get('Content-Length'))>(route==='portal/sales'?1450000:route==='portal/shop'?360000:50000))return bad('Invalid payload')
  try{
   const raw=await request.text()
-  if(raw.length>(route==='portal/sales'?1450000:40000))return bad('Request too large',413)
+  if(raw.length>(route==='portal/sales'?1450000:route==='portal/shop'?350000:40000))return bad('Request too large',413)
   const d=JSON.parse(raw),db=env.DB
+  if(route==='catalogue'){
+   const result=await publicShop(db,d.token)
+   return result?json(result):bad('Catalogue unavailable.',404)
+  }
   if(route==='quotation'){
    const quote=await publicQuote(db,d)
    return quote?json(quote):bad('Unavailable',404)
@@ -145,6 +156,7 @@ export async function onRequest(ctx){
    const c=await sql(withUsage+'WHERE a.id=?',month(),id).first()
    if(!c)return bad('Please sign in.',401)
    const client=detail(c)
+   if(route==='portal/shop')return await shop(db,client,d,json,bad)
    if(route==='portal/website'){
     try{return json(await website(env,client,d))}catch(err){if(err.public)return bad(err.message);throw err}
    }
@@ -211,7 +223,9 @@ export async function onRequest(ctx){
      if(d.notes.length>12000)return bad('Shorten the knowledge draft first.')
      c.previewNotes=d.notes
     }
-    return json(await compose(env,c,prompt,text,true))
+    const product=await shopReply(db,id,text)
+     if(product)return json({answer:product.reply,photo:product.photo,catalogue:true})
+     return json(await compose(env,c,prompt,text,true))
    }
    if(route==='portal/assistant'){
     if(d.action==='pause')await writeProfile(env,id,a.persona,false)

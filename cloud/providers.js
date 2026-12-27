@@ -1,3 +1,4 @@
+import {shopReply} from './shop.js'
 import {ownerReply,safeCommand} from './growth.js'
 import {reserveQuote} from './quotation.js'
 import {recordAd,intent,receive,gap,stillOpen} from './sales.js'
@@ -92,11 +93,12 @@ async function incoming(env,phone,m){
   const history=(await statement(env,"SELECT question,answer FROM messages WHERE account=? AND thread=? AND state='sent' AND at>? ORDER BY at DESC LIMIT 6",c.id,thread,now-86400000).all()).results.reverse().flatMap(row=>[{role:'user',content:row.question.slice(0,250)},{role:'assistant',content:row.answer.slice(0,250)}])
   delivery=await reserveQuote(env.DB,c.id,thread,m.text.body,Number(m.timestamp)*1000,mid)
   command=await ownerReply(env.DB,c.id,thread,m.text.body)
-  reply=command|| (delivery?'Your quotation from '+c.name+' · View, respond or save as PDF. Keep this link private. https://innovative-ai-converse.pages.dev/quotation#'+delivery.token:(await compose(env,c,c.persona,m.text.body,false,history)).answer.slice(0,1500))
+  const product=command||delivery?null:await shopReply(env.DB,c.id,m.text.body,history)
+  reply=command||product?.reply|| (delivery?'Your quotation from '+c.name+' · View, respond or save as PDF. Keep this link private. https://innovative-ai-converse.pages.dev/quotation#'+delivery.token:(await compose(env,c,c.persona,m.text.body,false,history)).answer.slice(0,1500))
   const allowed=await statement(env,"SELECT a.id FROM accounts a JOIN assistants b ON b.account=a.id LEFT JOIN subscriptions s ON s.client=a.id WHERE a.id=? AND a.phone=? AND a.enabled=1 AND b.running=1 AND b.revision=? AND coalesce(s.paidUntil,a.renew)>? AND coalesce(s.pay,'manual') NOT IN ('paused','halted','cancelled','expired') AND NOT EXISTS(SELECT 1 FROM leads WHERE id=? AND json_extract(record,'$.paused')=1)",c.id,String(phone),c.revision,Date.now(),thread).first()
   if(!delivery)await gap(env.DB,c.id,mask(safeCommand(m.text.body)),reply)
   if(Date.now()-Number(m.timestamp)*1000>=86400000||!allowed||!await stillOpen(env.DB,c.id,thread,contact.revision)){state='paused';return}
-  const r=await fetch('https://graph.facebook.com/'+env.META_GRAPH_VERSION+'/'+phone+'/messages',{method:'POST',headers:{Authorization:'Bearer '+access,'Content-Type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',type:'text',to:m.from,text:{body:reply}}),signal:AbortSignal.timeout(7500)})
+  const r=await fetch('https://graph.facebook.com/'+env.META_GRAPH_VERSION+'/'+phone+'/messages',{method:'POST',headers:{Authorization:'Bearer '+access,'Content-Type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',to:m.from,...(product?.photo?{type:'image',image:{link:'https://innovative-ai-converse.pages.dev/api/product/'+product.photo,caption:reply}}:{type:'text',text:{body:reply}})}),signal:AbortSignal.timeout(7500)})
   if(!r.ok){state='failed';return}
   const result=await r.json()
   if(result.messages?.[0]?.id){

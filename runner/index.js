@@ -135,10 +135,21 @@ async function open(row){
      await call('media',{slot,thread,mid,kind:m.message.audioMessage?'audio':'image',data:Buffer.concat(parts).toString('base64')})
      return
     }
-    const {reply}=await call('reply',{slot,thread,mid,text:mask(body),preflight:true})
-    if(!reply||!(await call('authorize',{slot,mid})).allowed)return
+    const {reply,photo}=await call('reply',{slot,thread,mid,text:mask(body),preflight:true})
+    if(!reply)return
+    let image
+    if(typeof photo==='string'&&/^[a-f0-9]{64}$/.test(photo)){
+     try{
+      const r=await fetch('https://innovative-ai-converse.pages.dev/api/product/'+photo,{redirect:'error',signal:AbortSignal.timeout(6000)})
+      if(r.ok&&r.headers.get('content-type')==='image/jpeg'){
+       const bytes=Buffer.from(await r.arrayBuffer())
+       if(bytes.length<=225000&&bytes[0]===255&&bytes[1]===216)image=bytes
+      }
+     }catch{}
+    }
+    if(!(await call('authorize',{slot,mid})).allowed)return
     let sent=false
-    try{if(alive()&&item.running){await sock.sendMessage(jid,{text:reply,linkPreview:null});sent=true}}
+    try{if(alive()&&item.running){await sock.sendMessage(jid,image?{image,caption:reply}:{text:reply,linkPreview:null});sent=true}}
     finally{await call('receipt',{slot,mid,sent})}
    }).catch(()=>{}).finally(()=>{if(pending.get(thread)===task)pending.delete(thread)})
    pending.set(thread,task)

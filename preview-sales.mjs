@@ -26,7 +26,11 @@ createServer(async(req,res)=>{
   if(req.headers.host!=='127.0.0.1:'+port){res.writeHead(403).end();return}
   const path=new URL(req.url,origin).pathname
   if(path.startsWith('/api/')){
-   if(!['/api/team','/api/portal/team','/api/portal/security','/api/portal/health','/api/portal/devices','/api/portal/groups','/api/quotation','/api/portal/me','/api/portal/knowledge','/api/portal/sales','/api/portal/preview','/api/portal/qr'].includes(path)){res.writeHead(403).end('{"error":"Preview only"}');return}
+   if(path.startsWith('/api/product/')){
+    const result=await onRequest({env,request:new Request(origin+path,{headers:{cookie:'__Host-client='+cookie}})})
+    res.writeHead(result.status,Object.fromEntries(result.headers)).end(Buffer.from(await result.arrayBuffer()));return
+   }
+   if(!['/api/portal/shop','/api/catalogue','/api/team','/api/portal/team','/api/portal/security','/api/portal/health','/api/portal/devices','/api/portal/groups','/api/quotation','/api/portal/me','/api/portal/knowledge','/api/portal/sales','/api/portal/preview','/api/portal/qr'].includes(path)){res.writeHead(403).end('{"error":"Preview only"}');return}
    let body=''
    for await(const chunk of req){body+=chunk;if(body.length>1450000)throw Error()}
    const result=await onRequest({env,request:new Request(origin+path,{method:'POST',headers:{'user-agent':req.headers['user-agent']||'',origin:req.headers.origin||'',cookie:path==='/api/team'?(req.headers.cookie||''):'__Host-client='+cookie,'X-Local':req.headers['x-local']||''},body})})

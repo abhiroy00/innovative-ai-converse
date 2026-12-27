@@ -6,6 +6,7 @@ const presets=[
 ]
 const guides={
  'Web & software agency':'Ask what the customer wants users to do. Clarify platform and scope before quoting. Avoid promising launch dates.',
+ 'Jewellery shop':'Use published design codes and product photos. Confirm metal, purity, weight, size and availability only from approved details. Never estimate gold rates or making charges.',
  'Interior design':'Start with room type and locality. Ask for approximate area before discussing a site visit.',
  'Real estate':'Clarify rent or purchase, preferred locality and budget. Verify availability before offering a visit.',
  'Coaching centre':'Ask which course or exam and preferred batch. Use published fees only. Never promise results.',
@@ -274,6 +275,12 @@ el('try').onsubmit=async e=>{
   controls()
   el('kind').textContent=r.ai?'AI assistant · Prompt preview':'Knowledge & FAQ preview · Style not applied'
   el('answer').textContent=r.answer
+  if(r.catalogue)el('kind').textContent='Published catalogue'
+  if(r.photo){
+   const photo=document.createElement('img')
+   photo.src='/api/product/'+r.photo;photo.width=160;photo.alt='Product photo'
+   el('answer').prepend(photo,document.createElement('br'))
+  }
  }catch(err){el('answer').textContent='No reply yet.';el('trialError').textContent=err.message}finally{el('test').disabled=false}
 }
 call('me').then(show).catch(()=>{})

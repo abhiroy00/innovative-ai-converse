@@ -1,3 +1,4 @@
+import {shopReply} from './shop.js'
 import {ownerReply,safeCommand} from './growth.js'
 import {vault} from './vault.js'
 import {groupPoll,groupAction} from './groups.js'
@@ -138,10 +139,11 @@ export async function relay(e,token,d){
   c.buyerContext=contact.memory
  const history=(await sql(e,"SELECT question,answer FROM messages WHERE account=? AND thread=? AND state='sent' AND at>? ORDER BY at DESC LIMIT 6",c.id,thread,now-86400000).all()).results.reverse().flatMap(r=>[{role:'user',content:r.question.slice(0,250)},{role:'assistant',content:r.answer.slice(0,250)}])
  const command=await ownerReply(e.DB,c.id,thread,d.text)
- const answer=command??(await compose(e,c,c.persona,question,false,history)).answer
+ const product=command?null:await shopReply(e.DB,c.id,d.text,history)
+ const answer=command??product?.reply??(await compose(e,c,c.persona,question,false,history)).answer
  await gap(e.DB,c.id,question,answer)
  const allowed=(await eligible())?.revision===c.revision&&await stillOpen(e.DB,c.id,thread,contact.revision)
  if(allowed&&d.preflight)await sql(e,"INSERT OR REPLACE INTO sales_grants VALUES(?,?,?)",mid,contact.revision,Date.now()+30000).run()
  await sql(e,'UPDATE messages SET answer=?,ms=?,state=? WHERE id=?',command?'[Owner command]':mask(answer),Date.now()-now,allowed?'pending':'paused',mid).run()
- return allowed?{reply:answer}:{}
+ return allowed?{reply:answer,...(product?.photo?{photo:product.photo}:{})}:{}
 }

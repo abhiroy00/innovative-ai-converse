@@ -1,0 +1,23 @@
+﻿<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Product studio</title><link rel="stylesheet" href="/service.css"><link rel="stylesheet" href="/shop.css">
+<body><header><nav><strong id="brand">Product studio</strong><a href="/portal">← Client portal</a></nav></header>
+<main><div class="row"><h1>Product catalogue</h1><span id="live">Loading…</span></div><p id="message" role="status"></p>
+<section><div class="row"><div><small>01 &nbsp; / &nbsp; LISTINGS</small><h2 id="count">Your products</h2></div><button id="add" class="primary">+ Add product</button></div>
+<p>Add items you want customers to see. Use your own photos. After publishing, saved changes appear immediately.</p>
+<div id="filters"></div><div id="cards"></div></section>
+<section><small>02 &nbsp; / &nbsp; COMMON QUESTIONS</small><h2>What do customers usually ask?</h2>
+<p>Enter the words customers use, then your approved answer. One line per question.</p>
+<form id="questions"><label>Keywords | answer<textarea id="faq" rows="5" maxlength="6000" placeholder="timings hours khula | We open at …&#10;exchange return | Our exchange policy is …&#10;hallmark purity | …&#10;making charges | …"></textarea></label><button>Save answers</button></form></section>
+<section><small>03 &nbsp; / &nbsp; PREVIEW</small><h2>Try an enquiry</h2><form id="test"><label>Customer message<input id="query" required value="Ring ki photo aur price bhejo" maxlength="750"></label><button>Preview reply</button></form><div id="sample" role="status"></div></section>
+<section><small>04 &nbsp; / &nbsp; SHARE</small><h2>Use on WhatsApp</h2><p>Anyone with the link can see available listings. Published answers are used for direct enquiries when auto-replies are on. Unpublishing disables the catalogue link. Photos already delivered cannot be recalled.</p>
+<div class="actions"><button class="primary" id="publish" disabled>Publish catalogue</button><a id="open" hidden target="_blank" rel="noopener">View customer page ↗</a><button id="copy" hidden>Copy link</button></div></section>
+<dialog id="editor"><div class="row"><h2 id="heading">Add product</h2><button id="close">Close</button></div>
+<form id="listing">
+<label class="upload"><img id="image" alt="Selected product" hidden>Choose product photo<input id="file" type="file" accept="image/jpeg,image/png,image/webp"></label>
+<small>JPEG, PNG or WebP up to 10 MB. Compressed on your device.</small><button type="button" id="removePhoto" hidden>Remove photo</button>
+<label>Product name<input name="title" placeholder="Lotus gold ring" maxlength="80" required></label>
+<div class="grid"><label>Design code<input name="sku" placeholder="R101" pattern="[a-zA-Z0-9_\-]{2,32}" required></label><label>Category<input name="category" placeholder="Rings" maxlength="40" required></label></div>
+<label>Listed price in ₹ · optional<input name="price" type="number" min="1" max="100000000" placeholder="Ask for price"></label>
+<label>Product details<textarea name="details" maxlength="400" placeholder="Metal and purity, weight, size, stones, making charges, GST and price validity"></textarea></label>
+<label class="check"><input type="checkbox" name="available" checked> Available to customers</label>
+<p id="problem" role="alert"></p><button class="primary" id="save">Save listing</button></form></dialog>
+</main><script src="/shop.js"></script></body></html>
