@@ -20,12 +20,18 @@ export async function settings(e,c,d){
  return {all:!!await defaultOn(e,slot),ready:!!ready,groups:(await q('SELECT gid,title,enabled,guide,revision FROM group_rules WHERE slot=? ORDER BY enabled DESC,title').all()).results,connected,pending:!!sync?.requested&&sync.requested>now-30000,updated:sync?.updated}
 }
 export async function groupPoll(e,rows,capable){
- for(const row of rows){
-  const x=await stmt(e,'SELECT requested FROM group_sync WHERE slot=?',row.slot).first()
-  if(x?.requested>Date.now()-30000)row.sync=x.requested
-  row.all=!!await defaultOn(e,row.slot)
-  if(capable)await stmt(e,'INSERT OR REPLACE INTO group_host VALUES(?,?)',row.slot,Date.now()).run()
-  row.groups=(await stmt(e,'SELECT gid FROM group_rules WHERE slot=? AND enabled=?',row.slot,row.all?0:1).all()).results.map(x=>x.gid)
+ const now=Date.now()
+ for(let offset=0;offset<rows.length;offset+=400){
+  const chunk=rows.slice(offset,offset+400),slots=JSON.stringify(chunk.map(r=>r.slot))
+  const config=await stmt(e,"SELECT x.value slot,s.requested,d.slot IS NOT NULL enabled,(SELECT json_group_array(gid) FROM group_rules WHERE slot=x.value AND enabled=(d.slot IS NULL)) groups_json FROM json_each(?) x LEFT JOIN group_sync s ON s.slot=x.value LEFT JOIN group_defaults d ON d.slot=x.value",slots).all()
+  const bySlot=new Map(config.results.map(x=>[x.slot,x]))
+  if(capable)await stmt(e,"INSERT OR REPLACE INTO group_host SELECT value,? FROM json_each(?)",now,slots).run()
+  for(const row of chunk){
+   const x=bySlot.get(row.slot)
+   if(x.requested>now-30000)row.sync=x.requested
+   row.all=!!x.enabled
+   row.groups=JSON.parse(x.groups_json)
+  }
  }
  return {slots:rows}
 }

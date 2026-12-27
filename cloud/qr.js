@@ -11,10 +11,10 @@ const join=' FROM qr_links q JOIN accounts a ON a.id=q.account LEFT JOIN subscri
 export async function status(e,id,sid){
  const host=await sql(e,'SELECT seen FROM qr_host WHERE id=1').first()
  const freshHost=host?.seen>Date.now()-35000
- const approved=!!await sql(e,'SELECT 1 FROM qr_access WHERE account=?',id).first()
+ const approved=!!await sql(e,"SELECT 1 FROM accounts a LEFT JOIN subscriptions s ON s.client=a.id WHERE a.id=? AND a.id!='admin' AND "+live+" AND NOT EXISTS(SELECT 1 FROM connections WHERE account=a.id) AND (NOT EXISTS(SELECT 1 FROM qr_links WHERE account=a.id) OR EXISTS(SELECT 1 FROM qr_access WHERE account=a.id))",id,Date.now()).first()
  let online=(approved||e.QR_TEST_MODE==='yes')&&freshHost
  const r=await sql(e,'SELECT * FROM qr_links WHERE account=?',id).first()
- if(id==='admin'&&freshHost&&await sql(e,'SELECT 1 FROM qr_restore JOIN qr_links USING(slot)').first())return {online:true,state:'idle'}
+ if(id==='admin'&&freshHost)return {online:true,state:'idle'}
  if(!r)return {online,approved,state:'idle'}
  const restored=!!(r.device&&(approved||await sql(e,'SELECT 1 FROM qr_restore WHERE slot=?',r.slot).first()))
  if(e.QR_TEST_MODE!=='yes'){
@@ -38,7 +38,7 @@ export async function link(e,c,sid,action,number){
  if(action==='remove'){
   await e.DB.batch([sql(e,'DELETE FROM qr_links WHERE account=?',c.id),sql(e,'UPDATE assistants SET running=0,revision=revision+1 WHERE account=?',c.id)])
  }else if(action==='start'||action==='phone'){
-  if(!c.active||c.phone||!(await status(e,c.id,sid)).online)return false
+  if(!c.active||c.phone||!previous.online||previous.state==='blocked')return false
   if(previous.restored){
    if(!previous.relink&&(!previous.expires||previous.otherSession||!sid))return false
    const until=now+120000
@@ -49,8 +49,12 @@ export async function link(e,c,sid,action,number){
    ])
    return status(e,c.id,sid)
   }
-  const r=await sql(e,"INSERT INTO qr_links VALUES(?,?,?,?,?,?,?,NULL) ON CONFLICT(account) DO UPDATE SET slot=excluded.slot,sid=excluded.sid,state=excluded.state,image=excluded.image,updated=excluded.updated,expires=excluded.expires,device=NULL WHERE (qr_links.expires>0 AND (qr_links.expires<? OR (qr_links.sid=excluded.sid AND qr_links.device IS NULL))) OR (qr_links.device IS NULL AND qr_links.state='relink') RETURNING slot",c.id,random(),sid,action==='phone'?'phone':'starting',action==='phone'?number:null,now,now+120000,now).first()
-  if(r)await sql(e,'UPDATE assistants SET running=0,revision=revision+1 WHERE account=?',c.id).run()
+  const create=sql(e,"INSERT INTO qr_links VALUES(?,?,?,?,?,?,?,NULL) ON CONFLICT(account) DO UPDATE SET slot=excluded.slot,sid=excluded.sid,state=excluded.state,image=excluded.image,updated=excluded.updated,expires=excluded.expires,device=NULL WHERE (qr_links.expires>0 AND (qr_links.expires<? OR (qr_links.sid=excluded.sid AND qr_links.device IS NULL))) OR (qr_links.device IS NULL AND qr_links.state='relink') RETURNING slot",c.id,random(),sid,action==='phone'?'phone':'starting',action==='phone'?number:null,now,now+120000,now)
+  await e.DB.batch([
+   create,
+   sql(e,"INSERT OR IGNORE INTO qr_access SELECT account FROM qr_links WHERE account=? AND sid=? AND expires=? AND device IS NULL",c.id,sid,now+120000),
+   sql(e,"UPDATE assistants SET running=0,revision=revision+1 WHERE account=? AND EXISTS(SELECT 1 FROM qr_links WHERE account=? AND sid=? AND expires=?)",c.id,c.id,sid,now+120000)
+  ])
  }
  return status(e,c.id,sid)
 }
@@ -63,7 +67,7 @@ export async function relay(e,token,d){
   const permitted="(EXISTS(SELECT 1 FROM qr_access x WHERE x.account=q.account) OR (q.device IS NOT NULL AND EXISTS(SELECT 1 FROM qr_restore r WHERE r.slot=q.slot)))"
   if(d.action==='poll'){
    const rows=await sql(e,"SELECT 0 AS media,q.slot,CASE WHEN q.expires=0 THEN q.device END AS device,q.state,q.account,b.running,q.expires,CASE WHEN q.state='phone' THEN q.image END AS number,(SELECT gen FROM qr_generation WHERE slot=q.slot) AS gen"+join+"LEFT JOIN assistants b ON b.account=q.account WHERE "+permitted+" AND "+live,now).all()
-   if(!rows.results.length&&!await sql(e,'SELECT 1 FROM qr_access LIMIT 1').first())return null
+   // Keep the authenticated host visible before the first client links.
    if(host.seen<now-35000)await sql(e,"UPDATE qr_links SET state='reconnecting' WHERE state='connected' AND (slot IN (SELECT slot FROM qr_restore) OR account IN (SELECT account FROM qr_access))").run()
    await sql(e,'UPDATE qr_host SET seen=? WHERE id=1',now).run()
    return groupPoll(e,rows.results.filter(r=>r.state!=='relink'&&(!r.expires||r.expires>now)),d.groupMentions===true)

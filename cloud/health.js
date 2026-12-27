@@ -4,7 +4,8 @@ export function providerSetup(e){
  const missing=['META_APP_ID','META_CONFIG_ID','META_APP_SECRET','META_THREAD_KEY','META_VERIFY_TOKEN','META_GRAPH_VERSION','META_TOKEN_KEY'].filter(k=>!e[k])
  return {missing,signup:!!signupReady(e)}
 }
-export async function overview(e,account=null){
+export async function overview(e,account=null,ids=null){
+ const scope=ids?JSON.stringify(ids):null
  const now=Date.now()
  const query=(s,...args)=>e.DB.prepare(s).bind(...args)
  const [host,config,activity]=await Promise.all([
@@ -13,12 +14,12 @@ export async function overview(e,account=null){
    (r.slot IS NOT NULL OR EXISTS(SELECT 1 FROM qr_access z WHERE z.account=a.id)) AS restored,x.account IS NOT NULL AS embedded,x.phone=a.phone AS matched
    FROM accounts a LEFT JOIN assistants b ON b.account=a.id LEFT JOIN qr_links q ON q.account=a.id
    LEFT JOIN qr_restore r ON r.slot=q.slot LEFT JOIN connections x ON x.account=a.id
-   WHERE a.id!='admin' AND (? IS NULL OR a.id=?)`,account,account).all(),
+   WHERE a.id!='admin' AND (? IS NULL OR a.id=?) AND (? IS NULL OR a.id IN (SELECT value FROM json_each(?)))`,account,account,scope,scope).all(),
   query(`SELECT m.account,max(m.at) lastIn,max(CASE WHEN m.state='sent' AND coalesce(r.delivery,'')!='failed' THEN m.at END) lastSent,
     sum(CASE WHEN m.state IN ('failed','unknown') OR r.delivery='failed' THEN 1 ELSE 0 END) failures,
     sum(CASE WHEN m.state='pending' AND m.at<? THEN 1 ELSE 0 END) stalled,
     sum(CASE WHEN r.delivery IN ('delivered','read') THEN 1 ELSE 0 END) delivered
-   FROM messages m LEFT JOIN receipts r ON r.mid=m.id WHERE m.at>=? AND (? IS NULL OR m.account=?) GROUP BY m.account`,now-180000,now-86400000,account,account).all()
+   FROM messages m LEFT JOIN receipts r ON r.mid=m.id WHERE m.at>=? AND (? IS NULL OR m.account=?) AND (? IS NULL OR m.account IN (SELECT value FROM json_each(?))) GROUP BY m.account`,now-180000,now-86400000,account,account,scope,scope).all()
  ])
  const map=new Map(config.results.map(x=>[x.id,x]))
  const events=new Map(activity.results.map(x=>[x.account,x]))

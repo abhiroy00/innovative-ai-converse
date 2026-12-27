@@ -98,3 +98,9 @@ Follow-up suggestions are drafts. Check buyer consent and the latest context bef
 For voice notes, open Catalogue & media and upload permitted audio up to 1 MB, or select Review voice reply on an eligible incoming transcript. Correct the transcript, then draft a reply and verify all facts before sharing. Incoming QR media requires media support and opt-in. There is no automatic voice response.
 
 Conversion uses current buyer stages across the workspace. Closed win rate divides won deals by won plus lost deals. Buyer to win divides won deals by all buyers. These figures depend on keeping deal stages current.
+
+## WhatsApp access for current and future clients
+
+Every active Starter, Growth or Business workspace without an assigned Meta number or existing Meta connection can request QR or phone pairing from the client portal. This includes active trials. Pairing starts only after the client confirms. No manual per-client database grant is required. Previously blocked records must be cleared before a new pairing. One workspace has one WhatsApp number, independent of browser session limits. Review WhatsApp Web restrictions before connecting.
+
+In Admin → Clients use Search all clients or Previous and Next. Each page shows up to 100 clients. Metrics and alerts on that screen cover the current page. The 10,000-account test verifies eligibility in a local database. It does not verify concurrent sockets, provider quotas, message throughput or server capacity. Load-test the connector and review capacity before onboarding large cohorts.

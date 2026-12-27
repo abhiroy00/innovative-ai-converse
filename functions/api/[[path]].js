@@ -262,20 +262,18 @@ export async function onRequest(ctx){
   if(route==='clients/trial'&&id==='admin')return await review(db,d,json,bad)
   if(route==='clients/list'){
    const pending=await rows('SELECT t.id,t.name,t.email,t.expires,a.name AS source FROM trial_requests t LEFT JOIN accounts a ON a.id=t.referrer WHERE t.started IS NULL ORDER BY t.requested LIMIT 100')
-   const trials=await rows('SELECT id,ends FROM trial_requests WHERE started IS NOT NULL')
-   const counts=await rows('SELECT account,count(*) n FROM sessions WHERE expires>? GROUP BY account',Date.now())
-   const clients=(await rows("SELECT a.*,s.pay,s.paidUntil,s.link, (SELECT count(*) FROM messages WHERE account=a.id AND period=? AND state IN ('sent','pending')) AS used FROM accounts a LEFT JOIN subscriptions s ON s.client=a.id WHERE a.id!='admin' ORDER BY created DESC LIMIT 300",month())).map(detail)
-   const monitor=await overview(env)
-   const states=await rows("SELECT q.account,q.state,b.running FROM qr_links q LEFT JOIN assistants b ON b.account=q.account")
+   const term=typeof d.search==='string'?d.search.trim().slice(0,180):''
+   const filter="a.id!='admin' AND (?='' OR instr(lower(a.name||' '||a.email),lower(?))>0)"
+   const total=(await sql('SELECT count(*) AS n FROM accounts a WHERE '+filter,term,term).first()).n
+   const size=100,page=Math.min(Math.max(0,Math.ceil(total/size)-1),Number.isSafeInteger(d.page)?Math.max(0,d.page):0)
+   const clients=(await rows("SELECT a.*,s.pay,s.paidUntil,s.link,t.ends,q.state,b.running,(SELECT count(*) FROM sessions WHERE account=a.id AND expires>?) AS browsers,(SELECT count(*) FROM messages WHERE account=a.id AND period=? AND state IN ('sent','pending')) AS used FROM accounts a LEFT JOIN subscriptions s ON s.client=a.id LEFT JOIN trial_requests t ON t.id=a.id AND t.started IS NOT NULL LEFT JOIN qr_links q ON q.account=a.id LEFT JOIN assistants b ON b.account=a.id WHERE "+filter+" ORDER BY a.created DESC,a.id LIMIT ? OFFSET ?",Date.now(),month(),term,term,size,page*size)).map(x=>({...detail(x),trial:!x.pay&&x.plan==='Starter'&&x.ends===x.renew,sessions:x.browsers,state:x.state,running:x.running}))
+   const monitor=await overview(env,null,clients.map(c=>c.id))
    const online=(await qrStatus(env,'admin',sid)).online
    for(const c of clients){
-    c.trial=c.pay==='manual'&&c.plan==='Starter'&&trials.some(t=>t.id===c.id&&t.ends===c.renew)
     c.health=monitor(c)
-    c.sessions=counts.find(x=>x.account===c.id)?.n||0
-    const q=states.find(x=>x.account===c.id)
-    if(q)c.qr=!online?'Offline':q.state==='connected'?(q.running?'Enabled':'Linked'):q.state
+    if(c.state)c.qr=!online?'Offline':c.state==='connected'?(c.running?'Enabled':'Linked'):c.state
    }
-   return json({clients,pending,ready:{...ready(env),...providerSetup(env),online}})
+   return json({clients,pending,page,size,total,ready:{...ready(env),...providerSetup(env),online}})
   }
   if(route==='clients/verify'){
    if(id!=='admin'||typeof d.id!=='string'||!d.id||d.id.length>100)return bad('Select a client.')
