@@ -749,3 +749,33 @@ test('catalogue photos are private until publication, tenant scoped and removed 
  await shop('remove',{sku:item.sku})
  assert.equal(db.prepare('SELECT count(*) n FROM shop_photos WHERE id=?').get(pid).n,0)
 })
+
+test('same design angles, price and budget-aware next design stay separate',async t=>{
+ const {env,call}=await serviceFixture(t)
+ const {shopReply,photo}=await import('./cloud/shop.js')
+ const jpeg=n=>Buffer.concat([Buffer.from([255,216,255]),Buffer.alloc(150,n),Buffer.from([255,217])]).toString('base64')
+ const save=async(sku,price)=>assert.equal((await call('a','save',{sku,title:'Gold ring '+sku,category:'Rings',details:'22K · 3 grams',price,available:true,jpeg:jpeg(1),angles:[jpeg(2),jpeg(3)]},'portal/shop')).status,200)
+ await save('A1',18000);await save('A2',30000);await save('A3',17000)
+ assert.equal((await call('a','publish',{enabled:true},'portal/shop')).status,200)
+ const chat=[]
+ async function send(text){
+  const r=await shopReply(env.DB,'a',text,chat)
+  chat.push({role:'user',content:text},{role:'assistant',content:r.reply})
+  return r
+ }
+ const first=await send('Gold ring 20k tak dikhao')
+ assert.equal((await photo(env.DB,first.photo))[5],1)
+ assert.match((await send('iska weight?')).reply,/3 grams/)
+ const second=await send('isi ki aur photo')
+ assert.equal((await photo(env.DB,second.photo))[5],2)
+ assert.match(second.reply,/Photo 2 of 3/)
+ const third=await send('another angle photo')
+ assert.equal((await photo(env.DB,third.photo))[5],3)
+ assert.ok(!(await send('more photos')).photo)
+ const next=await send('dusra design dikhao')
+ assert.notEqual(next.photo,first.photo)
+ assert.ok(next.photo)
+ assert.doesNotMatch(next.reply,/30,000/)
+ await call('a','publish',{enabled:false},'portal/shop')
+ assert.equal(await photo(env.DB,third.photo),null)
+})

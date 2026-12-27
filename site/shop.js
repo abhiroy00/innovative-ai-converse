@@ -1,7 +1,7 @@
 ﻿const $=id=>document.getElementById(id),isPublic=document.body.classList.contains('public')
 const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const price=x=>x.price?'₹'+x.price.toLocaleString('en-IN'):'Price on request'
-let items=[],shop,category='',editing=false,removePhoto=false,jpeg='',generation=0
+let angles=[],history=[],items=[],shop,category='',editing=false,removePhoto=false,jpeg='',generation=0
 const img=id=>'<img loading="lazy" src="/api/product/'+esc(id)+'" alt="Product photo">'
 async function request(action,fields={}){
  const r=await fetch(isPublic?'/api/catalogue':'/api/portal/shop',{method:'POST',headers:{'Content-Type':'application/json','X-Local':'1'},body:JSON.stringify({action,...fields})})
@@ -41,7 +41,7 @@ $('cards').onclick=e=>run(async()=>{
  const x=items[e.target.closest('article')?.dataset.index]
  if(!x)return
  if(isPublic){
-  $('design').innerHTML=(x.photo?img(x.photo):'')+'<h2>'+esc(x.title)+'</h2><strong>'+price(x)+'</strong><p>'+esc(x.details)+'</p><button id="copySku">Copy code · '+esc(x.sku)+'</button>'
+  $('design').innerHTML=[x.photo,x.second,x.third].filter(Boolean).map(img).join('')+'<h2>'+esc(x.title)+'</h2><strong>'+price(x)+'</strong><p>'+esc(x.details)+'</p><button id="copySku">Copy code · '+esc(x.sku)+'</button>'
   $('copySku').onclick=async()=>{try{await navigator.clipboard.writeText(x.sku);$('copySku').textContent='Copied'}catch{$('copySku').textContent=x.sku}}
   $('editor').showModal()
  }else if(e.target.dataset.delete){
@@ -50,7 +50,7 @@ $('cards').onclick=e=>run(async()=>{
 })
 function edit(x){
  const f=$('listing')
- generation++;f.reset();editing=!!x;removePhoto=false;jpeg=''
+ angles=[];$('angles').innerHTML=[x?.second,x?.third].filter(Boolean).map(img).join('');generation++;f.reset();editing=!!x;removePhoto=false;jpeg=''
  $('save').disabled=false;$('problem').textContent=''
  $('heading').textContent=x?'Edit '+x.sku:'Add product'
  f.elements.sku.readOnly=editing
@@ -81,21 +81,22 @@ async function compress(file){
 if(!isPublic){
  $('add').onclick=()=>edit()
  $('file').onchange=()=>run(async()=>{
-  const file=$('file').files[0]
-  if(!file)return
+  const files=Array.from($('file').files)
+  if(!files.length)return
+  if(files.length>3){$('file').value='';throw Error('Choose at most three photos.')}
   const seq=++generation
   $('save').disabled=true;$('problem').textContent='Preparing photo…'
-  let data
-  try{data=await compress(file)}catch(e){
+  const photos=[]
+  try{for(const f of files)photos.push(await compress(f))}catch(e){
    if(seq===generation){$('save').disabled=false;$('file').value=''}
    throw e
   }
   if(seq!==generation)return
-  jpeg=data;removePhoto=false;$('image').src='data:image/jpeg;base64,'+jpeg
+  jpeg=photos[0];angles=photos.slice(1);$('angles').innerHTML=angles.map(a=>'<img alt="Additional photo" src="data:image/jpeg;base64,'+a+'">').join('');removePhoto=false;$('image').src='data:image/jpeg;base64,'+jpeg
   $('image').hidden=$('removePhoto').hidden=false;$('save').disabled=false;$('problem').textContent=''
  })
  $('removePhoto').onclick=()=>{
-  generation++;jpeg='';removePhoto=true;$('image').hidden=$('removePhoto').hidden=true;$('file').value='';$('save').disabled=false;$('problem').textContent=''
+  generation++;angles=[];$('angles').replaceChildren();jpeg='';removePhoto=true;$('image').hidden=$('removePhoto').hidden=true;$('file').value='';$('save').disabled=false;$('problem').textContent=''
  }
  $('listing').onsubmit=e=>{
   e.preventDefault()
@@ -103,7 +104,7 @@ if(!isPublic){
   run(async()=>{
    $('save').disabled=true
    try{
-    await request('save',{...d,available:!!d.available,price:d.price?Number(d.price):null,edit:editing,jpeg,removePhoto})
+    await request('save',{...d,available:!!d.available,price:d.price?Number(d.price):null,edit:editing,jpeg,removePhoto,angles:jpeg?angles:undefined})
     $('editor').close();category='';await load();$('message').textContent='Product saved.'
    }finally{$('save').disabled=false}
   })
@@ -119,11 +120,16 @@ if(!isPublic){
   await request('publish',{enabled:!shop?.published});await load()
  })
  $('copy').onclick=()=>run(async()=>{await navigator.clipboard.writeText($('open').href);$('message').textContent='Link copied.'})
+ $('resetChat').onclick=()=>{history=[];$('sample').replaceChildren();$('query').value=''}
+ document.querySelectorAll('[data-ask]').forEach(b=>b.onclick=()=>{$('query').value=b.dataset.ask;$('test').requestSubmit()})
  $('test').onsubmit=e=>{
   e.preventDefault()
   run(async()=>{
-   const r=await request('preview',{text:$('query').value})
-   $('sample').innerHTML=(r.photo?img(r.photo):'')+'<p>'+esc(r.reply)+'</p>'
+   const text=$('query').value.trim()
+   const r=await request('preview',{text,history})
+   history=[...history,{role:'user',content:text},{role:'assistant',content:r.reply}].slice(-12)
+   $('sample').insertAdjacentHTML('beforeend','<div class="buyer">'+esc(text)+'</div>'+(r.photo?img(r.photo):'')+'<p>'+esc(r.reply)+'</p>')
+   $('sample').scrollTop=$('sample').scrollHeight
   })
  }
 }else window.onhashchange=()=>location.reload()

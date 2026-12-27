@@ -56,10 +56,10 @@ export async function onRequest(ctx){
   }catch{return bad('Runner unavailable',503)}
  }
  if(request.method!=='POST'||request.headers.get('Origin')!==url.origin||request.headers.get('X-Local')!=='1')return bad('Forbidden',403)
- if(!request.body||Number(request.headers.get('Content-Length'))>(route==='portal/sales'?1450000:route==='portal/shop'?360000:50000))return bad('Invalid payload')
+ if(!request.body||Number(request.headers.get('Content-Length'))>(route==='portal/sales'?1450000:route==='portal/shop'?960000:50000))return bad('Invalid payload')
  try{
   const raw=await request.text()
-  if(raw.length>(route==='portal/sales'?1450000:route==='portal/shop'?350000:40000))return bad('Request too large',413)
+  if(raw.length>(route==='portal/sales'?1450000:route==='portal/shop'?950000:40000))return bad('Request too large',413)
   const d=JSON.parse(raw),db=env.DB
   if(route==='catalogue'){
    const result=await publicShop(db,d.token)
