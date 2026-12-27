@@ -167,9 +167,12 @@ function renderQR(q){
  el('unlink').hidden=!other||a.managed
  el('privacy').hidden=!a.qrTest||!!meta
  el('connectMeta').hidden=!a.canLink||!current.active||a.linked||exists
- el('scan').hidden=!a.qrTest||meta||other||exists||!current.active||!q.online
- el('byPhone').hidden=el('scan').hidden
- if(exists||!current.active||meta)el('numberForm').hidden=true
+ const canPair=a.qrTest&&!meta&&!other&&current.active&&q.online&&(!exists||(pairing&&!q.otherSession))
+ el('scan').hidden=!canPair
+ el('byPhone').hidden=!canPair
+ el('scan').disabled=pairing&&!phone&&!failed
+ el('byPhone').disabled=pairing&&phone&&!failed
+ if(!canPair||phone)el('numberForm').hidden=true
  el('cancelQR').hidden=!exists
  el('cancelQR').textContent=pairing?'Cancel linking':'Disconnect'
  el('pairing').hidden=!pairing
@@ -178,7 +181,7 @@ function renderQR(q){
  skip.hidden=pairing
  skip.href=a.linked?(a.running?'#knowledgeCard':'#activate'):'#trial'
  skip.textContent=a.linked?(a.running?'Review business details →':'Next: review and turn on replies →'):'Try a reply without connecting →'
- el('connection').textContent=other?'Connected · '+a.number:meta?'Meta ID assigned. To use QR, ask your administrator to select WhatsApp Web under Connection method.':!current.active?'Ask your provider to activate your plan. You can test your prompt now.':!q.online?'WhatsApp host offline. Retrying automatically.':q.linked?(a.running?'Connected · Replies on':'Connected · Replies off. Review your reply style and select Save & turn on.'):q.relink?'Session expired. Link the same WhatsApp number again, then turn on auto-replies.':failed?'Linking failed. Cancel and try again.':phone?'Phone pairing':pairing?(q.image?'Waiting for scan…':'Preparing QR…'):exists?'Reconnecting…':'Choose how to link your personal or business number.'
+ el('connection').textContent=other?'Connected · '+a.number:meta?'Meta ID assigned. To use QR, ask your administrator to select WhatsApp Web under Connection method.':!current.active?'Ask your provider to activate your plan. You can test your prompt now.':!q.online?'WhatsApp host offline. Retrying automatically.':q.linked?(a.running?'Connected · Replies on':'Connected · Replies off. Review your reply style and select Save & turn on.'):q.relink?'Session expired. Link the same WhatsApp number again, then turn on auto-replies.':failed?'Linking failed. Cancel and try again.':phone?'Phone pairing':pairing?(q.image?'Waiting for scan…':'Preparing QR…'):exists?'Reconnecting…':'Scan a QR or get a code for your WhatsApp number.'
  if(!a.qrTest){
   el('connectHeading').textContent=a.linked?'WhatsApp Business connected':'WhatsApp Business'
   el('connection').textContent=q.state==='blocked'?'Unofficial connection disabled. Unlink the old device from your phone before connecting with Meta.':a.linked?'Connected through Meta.':!current.active?'Your plan is inactive. Try a practice reply below.':a.canLink?'Continue with Meta to link your business number. Replies stay off until you enable them.':'Meta setup is pending. You can edit your answers and test them here.'
@@ -205,6 +208,7 @@ async function qrAction(action,number){
  try{
   const q=await call('qr',{action,number})
   if(action==='phone')el('pairNumber').value=''
+  if(action!=='status')el('numberForm').hidden=true
   const expired=action==='status'&&q.state==='idle'&&current.assistant.qr?.expires
   if(expired)el('qrError').textContent='Linking expired or stopped. Request a fresh QR or phone code.'
   else if(q.image||q.code||q.linked)el('qrError').textContent=''
@@ -214,7 +218,15 @@ async function qrAction(action,number){
   if((action==='start'||action==='phone')&&!el('pairing').hidden)el('pairing').scrollIntoView({block:'nearest'})
   if(action!=='status')note(action==='remove'?'Replies stopped. Check Linked devices on your phone to confirm removal.':'')
  }catch(e){el('qrError').textContent=e.message;qrTimer=setTimeout(()=>qrAction('status'),6000)}
- finally{el('getCode').disabled=el('byPhone').disabled=el('scan').disabled=false;el('scanLabel').textContent='Show QR code'}
+ finally{
+  if(request===seq){
+   const state=current.assistant.qr.state
+   el('getCode').disabled=false
+   el('byPhone').disabled=['phone','code'].includes(state)
+   el('scan').disabled=['starting','scan'].includes(state)
+   el('scanLabel').textContent='Show QR code'
+  }
+ }
 }
 el('byPhone').onclick=()=>{
  el('numberForm').hidden=!el('numberForm').hidden
@@ -224,10 +236,10 @@ el('numberForm').onsubmit=e=>{
  e.preventDefault()
  const number=el('pairNumber').value.replace(/[\s()-]/g,'').replace(/^\+/,'')
  if(!/^[1-9]\d{7,14}$/.test(number)){el('qrError').textContent='Add the country code, for example +91 before an Indian mobile number.';return}
- if(confirm('Request a code for your own WhatsApp number? Linking gives this unofficial service access to messages and may result in account restrictions.'))qrAction('phone',number)
+ if(confirm((el('pairing').hidden?'':'Replace the current pairing request? ')+'Request a code for your own WhatsApp number? Linking gives this unofficial service access to messages and may result in account restrictions.'))qrAction('phone',number)
 }
 el('scan').onclick=()=>{
- if(confirm('Link a number you manage? This unofficial connection lets the provider host your session and access messages. Account restrictions are possible.'))qrAction('start')
+ if(confirm((el('pairing').hidden?'':'Replace the current pairing request? ')+'Link a number you manage? This unofficial connection lets the provider host your session and access messages. Account restrictions are possible.'))qrAction('start')
 }
 el('cancelQR').onclick=()=>{if(confirm('Stop replies and remove this WhatsApp session?'))qrAction('remove')}
 el('unlink').onclick=async()=>{

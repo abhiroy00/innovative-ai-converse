@@ -40,16 +40,16 @@ export async function link(e,c,sid,action,number){
  }else if(action==='start'||action==='phone'){
   if(!c.active||c.phone||!(await status(e,c.id,sid)).online)return false
   if(previous.restored){
-   if(!previous.relink)return false
+   if(!previous.relink&&(!previous.expires||previous.otherSession||!sid))return false
    const until=now+120000
    await e.DB.batch([
-    sql(e,"UPDATE qr_links SET state=?,sid=?,image=?,expires=?,updated=? WHERE account=? AND (state='relink' OR (expires>0 AND expires<?))",action==='phone'?'phone':'starting',sid,action==='phone'?number:null,until,now,c.id,now),
+    sql(e,"UPDATE qr_links SET state=?,sid=?,image=?,expires=?,updated=? WHERE account=? AND (state='relink' OR (expires>0 AND (expires<? OR sid=?)))",action==='phone'?'phone':'starting',sid,action==='phone'?number:null,until,now,c.id,now,sid),
     sql(e,'INSERT OR REPLACE INTO qr_generation SELECT slot,? FROM qr_links WHERE account=? AND sid=? AND expires=?',random(),c.id,sid,until),
     sql(e,'UPDATE assistants SET running=0,revision=revision+1 WHERE account=?',c.id)
    ])
    return status(e,c.id,sid)
   }
-  const r=await sql(e,"INSERT INTO qr_links VALUES(?,?,?,?,?,?,?,NULL) ON CONFLICT(account) DO UPDATE SET slot=excluded.slot,sid=excluded.sid,state=excluded.state,image=excluded.image,updated=excluded.updated,expires=excluded.expires,device=NULL WHERE (qr_links.expires>0 AND qr_links.expires<?) OR (qr_links.device IS NULL AND qr_links.state='relink') RETURNING slot",c.id,random(),sid,action==='phone'?'phone':'starting',action==='phone'?number:null,now,now+120000,now).first()
+  const r=await sql(e,"INSERT INTO qr_links VALUES(?,?,?,?,?,?,?,NULL) ON CONFLICT(account) DO UPDATE SET slot=excluded.slot,sid=excluded.sid,state=excluded.state,image=excluded.image,updated=excluded.updated,expires=excluded.expires,device=NULL WHERE (qr_links.expires>0 AND (qr_links.expires<? OR (qr_links.sid=excluded.sid AND qr_links.device IS NULL))) OR (qr_links.device IS NULL AND qr_links.state='relink') RETURNING slot",c.id,random(),sid,action==='phone'?'phone':'starting',action==='phone'?number:null,now,now+120000,now).first()
   if(r)await sql(e,'UPDATE assistants SET running=0,revision=revision+1 WHERE account=?',c.id).run()
  }
  return status(e,c.id,sid)

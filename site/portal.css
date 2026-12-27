@@ -139,3 +139,17 @@
 body.tone-blue .mark,body.tone-blue button:not(.light):not(.pause){background:#2256a0;color:white}
 body.tone-plum .mark,body.tone-plum button:not(.light):not(.pause){background:#773c78;color:white}
 .identity .mark{margin:0;padding:6px;display:grid;place-items:center;min-width:36px;border-radius:10px}
+#portal #linkCard{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;padding:22px 24px;background:white;color:#133637;border:1px solid #dbe6e2}
+#linkCard .art{display:none}
+#portal #linkCard h2{color:#133637;font-size:21px}
+#portal #linkCard #connection{color:#49656a;margin:5px 0}
+#portal #linkCard #qrError{color:#a43725}
+#portal #linkCard .methods{display:flex;flex-wrap:wrap;gap:10px}
+#portal #linkCard .methods button{min-height:56px;padding:10px 15px;background:white;color:#096854;border:1px solid #9fc7bd;border-radius:12px}
+#portal #linkCard #scan{background:#087860;color:white;border-color:#087860}
+#portal #linkCard .methods button:disabled{opacity:.58;cursor:default}
+#portal #linkCard .skip{color:#096854}
+#portal #linkCard .skip:last-child{margin-left:auto}
+#portal #linkCard .methods [hidden]{display:none!important}
+#portal #numberForm{scroll-margin-top:98px}
+@media(max-width:700px){#portal #linkCard{padding:16px}#portal #linkCard .methods button{width:100%}#portal #linkCard .skip:last-child{margin:0}}

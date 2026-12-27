@@ -85,7 +85,14 @@ test('admin, cloud CRM and client access are isolated',async t=>{
  const separate=(await call('portal/login',fixture)).headers.get('set-cookie').split(';')[0]
  assert.equal((await qr('status',separate)).code,null)
  assert.equal((await call('portal/login',fixture)).status,409)
+ assert.equal((await qr('start',separate)).state,'code')
+ assert.equal((await qr('status')).code,'ABCD1234')
  await call('portal/logout',{},separate)
+ assert.equal((await qr('start')).state,'starting')
+ const switched=(await (await runner('poll')).json()).slots[0]
+ assert.notEqual(switched.slot,phoneSlot.slot)
+ assert.equal((await runner('state',{slot:phoneSlot.slot,state:'code',code:'ABCD1234'})).status,403)
+ assert.equal((await (await call('portal/qr',{action:'phone',number},key)).json()).state,'phone')
  await qr('remove')
  assert.equal((await qr('start')).state,'starting')
  const {slot}=(await (await runner('poll')).json()).slots[0]
@@ -116,6 +123,9 @@ test('admin, cloud CRM and client access are isolated',async t=>{
  assert.equal((await (await runner('poll')).json()).slots[0].slot,slot)
  assert.equal((await qr('status')).linked,true)
  assert.equal((await runner('reply',{slot})).status,403)
+ // A separate relink window follows the six first-time pairing attempts.
+ assert.equal(db.prepare("SELECT sum(n) n FROM counters WHERE k LIKE 'link:%'").get().n,6)
+ db.exec("DELETE FROM counters WHERE k LIKE 'link:%'")
  await runner('state',{slot,state:'relink'})
  assert.equal((await qr('status')).relink,true)
  assert.equal((await (await runner('poll')).json()).slots.length,0)
