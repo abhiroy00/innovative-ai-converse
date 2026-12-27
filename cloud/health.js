@@ -10,7 +10,7 @@ export async function overview(e,account=null){
  const [host,config,activity]=await Promise.all([
   query('SELECT seen FROM qr_host WHERE id=1').first(),
   query(`SELECT a.id,a.phone IS NOT NULL AS assigned,b.running,coalesce(length(trim(b.persona)),0)>0 AS styled,q.state,q.expires,
-   r.slot IS NOT NULL AS restored,x.account IS NOT NULL AS embedded,x.phone=a.phone AS matched
+   (r.slot IS NOT NULL OR EXISTS(SELECT 1 FROM qr_access z WHERE z.account=a.id)) AS restored,x.account IS NOT NULL AS embedded,x.phone=a.phone AS matched
    FROM accounts a LEFT JOIN assistants b ON b.account=a.id LEFT JOIN qr_links q ON q.account=a.id
    LEFT JOIN qr_restore r ON r.slot=q.slot LEFT JOIN connections x ON x.account=a.id
    WHERE a.id!='admin' AND (? IS NULL OR a.id=?)`,account,account).all(),

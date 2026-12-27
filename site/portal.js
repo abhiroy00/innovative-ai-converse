@@ -100,7 +100,7 @@ function show({client:c,events}){
  el('access').textContent=c.active?'Active':'Inactive · Contact support'
  const a=c.assistant
  el('company').textContent=c.name;el('gate').hidden=true;el('portal').hidden=false
- el('persona').value=a.persona
+ el('persona').value=a.persona||(a.qr.approved?presets[0]:'')
  renderQR(a.qr)
  el('summary').textContent=(c.trial?'Free trial · ':c.plan+' · ₹'+c.monthly.toLocaleString('en-IN')+'/month · ')+c.used+' / '+c.limit+' replies · '+(c.active?'Active':'Inactive')
  if(c.link&&c.pay==='created'){
@@ -174,11 +174,11 @@ function renderQR(q){
  el('cancelQR').textContent=pairing?'Cancel linking':'Disconnect'
  el('pairing').hidden=!pairing
  el('connectHeading').textContent=a.linked?'WhatsApp connected':pairing?'Link your device':'Link WhatsApp'
- const skip=document.querySelector('#linkCard .skip')
+ const skip=document.querySelector('#linkCard .skip:last-child')
  skip.hidden=pairing
- skip.href=a.linked?'#knowledgeCard':'#trial'
- skip.textContent=a.linked?'Review business details →':'Try a reply without connecting →'
- el('connection').textContent=other?'Connected · '+a.number:meta?'Meta ID assigned. To use QR, ask your administrator to select WhatsApp Web under Connection method.':!current.active?'Ask your provider to activate your plan. You can test your prompt now.':!q.online?'WhatsApp host offline. Retrying automatically.':q.linked?'Connected · WhatsApp Web':q.relink?'Session expired. Link the same WhatsApp number again, then turn on auto-replies.':failed?'Linking failed. Cancel and try again.':phone?'Phone pairing':pairing?(q.image?'Waiting for scan…':'Preparing QR…'):exists?'Reconnecting…':'Choose how to link your personal or business number.'
+ skip.href=a.linked?(a.running?'#knowledgeCard':'#activate'):'#trial'
+ skip.textContent=a.linked?(a.running?'Review business details →':'Next: review and turn on replies →'):'Try a reply without connecting →'
+ el('connection').textContent=other?'Connected · '+a.number:meta?'Meta ID assigned. To use QR, ask your administrator to select WhatsApp Web under Connection method.':!current.active?'Ask your provider to activate your plan. You can test your prompt now.':!q.online?'WhatsApp host offline. Retrying automatically.':q.linked?(a.running?'Connected · Replies on':'Connected · Replies off. Review your reply style and select Save & turn on.'):q.relink?'Session expired. Link the same WhatsApp number again, then turn on auto-replies.':failed?'Linking failed. Cancel and try again.':phone?'Phone pairing':pairing?(q.image?'Waiting for scan…':'Preparing QR…'):exists?'Reconnecting…':'Choose how to link your personal or business number.'
  if(!a.qrTest){
   el('connectHeading').textContent=a.linked?'WhatsApp Business connected':'WhatsApp Business'
   el('connection').textContent=q.state==='blocked'?'Unofficial connection disabled. Unlink the old device from your phone before connecting with Meta.':a.linked?'Connected through Meta.':!current.active?'Your plan is inactive. Try a practice reply below.':a.canLink?'Continue with Meta to link your business number. Replies stay off until you enable them.':'Meta setup is pending. You can edit your answers and test them here.'

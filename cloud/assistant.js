@@ -15,7 +15,7 @@ export async function profile(env,c,sid){
  const link=await stmt(env,'SELECT label,phone FROM connections WHERE account=?',c.id).first()
  const managed=!!(!link&&c.phone&&configured(env)&&env.META_ACCESS_TOKEN)
  const linked=qr.linked||!!(link&&link.phone===c.phone&&signupReady(env))||managed
- return {qr,qrTest:qr.restored||env.QR_TEST_MODE==='yes',metaAssigned:!!c.phone,linked:!!linked,canLink:!!signupReady(env),managed,number:qr.linked?'WhatsApp Web':link?.label||(managed?'Business number assigned by admin':''),persona:a?.persona||'',revision:a?.revision||0,running:!!(linked&&c.active&&a?.running&&c.used<c.limit),requested:!!a?.running,ai:!!env.AI}
+ return {qr,qrTest:qr.approved||qr.restored||env.QR_TEST_MODE==='yes',metaAssigned:!!c.phone,linked:!!linked,canLink:!!signupReady(env),managed,number:qr.linked?'WhatsApp Web':link?.label||(managed?'Business number assigned by admin':''),persona:a?.persona||'',revision:a?.revision||0,running:!!(linked&&c.active&&a?.running&&c.used<c.limit),requested:!!a?.running,ai:!!env.AI}
 }
 export async function writeProfile(env,id,prompt,run){
  await stmt(env,`INSERT INTO assistants(account,persona,running,revision,updated) VALUES(?,?,?,1,?)

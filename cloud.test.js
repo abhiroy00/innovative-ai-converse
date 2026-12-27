@@ -70,7 +70,9 @@ test('admin, cloud CRM and client access are isolated',async t=>{
  assert.equal((await call('portal/qr',{action:'start'},key)).status,403)
  assert.equal((await call('portal/qr',{action:'phone',number:'919876543210'},key)).status,403)
  assert.equal((await runner('poll')).status,403)
- env.QR_TEST_MODE='yes'
+ db.prepare('INSERT INTO qr_access SELECT id FROM accounts WHERE email=?').run(fixture.email)
+ assert.equal((await runner('poll')).status,200)
+ assert.equal((await (await call('portal/me',{},key)).json()).client.assistant.qrTest,true)
  const number='919876543210'
  assert.equal((await call('portal/qr',{action:'phone',number:'12'},key)).status,400)
  const pending=await (await call('portal/qr',{action:'phone',number},key)).json()
@@ -90,6 +92,17 @@ test('admin, cloud CRM and client access are isolated',async t=>{
  const image='data:image/png;base64,AAAA'
  await runner('state',{slot,state:'scan',image})
  assert.equal((await qr('status')).image,image)
+ assert.equal((await runner('state',{slot,state:'relink'})).status,200)
+ assert.equal((await qr('start')).state,'starting')
+ const retrySlot=(await (await runner('poll')).json()).slots[0].slot
+ await runner('state',{slot:retrySlot,state:'connected',device:'b'.repeat(64)})
+ assert.equal((await qr('status')).linked,true)
+ await runner('state',{slot:retrySlot,state:'relink'})
+ assert.equal((await qr('status')).relink,true)
+ db.prepare("UPDATE qr_links SET slot=?,state='scan',device=NULL,expires=?,image=? WHERE slot=?").run(slot,Date.now()+90000,image,retrySlot)
+ db.exec('DELETE FROM qr_access')
+ assert.equal((await qr('status')).state,'blocked')
+ env.QR_TEST_MODE='yes'
  const another={...fixture,email:'another@example.test'}
  await call('clients/save',another,cookie)
  const second=(await call('portal/login',another)).headers.get('set-cookie').split(';')[0]
